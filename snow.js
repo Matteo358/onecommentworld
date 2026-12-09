@@ -2,6 +2,8 @@
 // (il paese lo decide Cloudflare dall'IP: niente imbrogli) e, se vuoi, per una città della mappa di quel paese.
 // Classifiche live: paesi (stagione + oggi UTC) e città. Server: games-server/ nel repo (worker ocw-games).
 // Limite: 1000 palle al giorno (UTC) a persona (Matteo, 2026-12-09), contate dal server per dispositivo e IP.
+// Yeti Attack (dal 2026-12-09): ogni giorno uno yeti gigante cammina 24 h verso una città; solo le palle del suo paese lo colpiscono.
+// Se cade, città salva; se arriva, la città resta sepolta dalla neve sul sito per 24 h. Coda città nel server (/admin/yeti/queue).
 // ?play=snow apre il gioco subito (link per bio/storie). ?games=URL cambia server (test in locale).
 (() => {
   const QS = new URLSearchParams(location.search);
@@ -30,6 +32,13 @@
 .snw-ball{width:150px;height:150px;border-radius:50%;border:4px solid #0a1820;cursor:pointer;background:radial-gradient(circle at 35% 30%,#fff 0 18%,#e8f4fb 40%,#b9d9ea 75%,#8fb9cf 100%);box-shadow:0 7px 0 #0a1820,inset -10px -14px 0 rgba(80,130,160,.25);font:400 20px "Lilita One",system-ui;color:#1d4258;transition:transform .05s;-webkit-tap-highlight-color:transparent}
 .snw-ball:active,.snw-ball.hit{transform:translateY(4px) scale(.96);box-shadow:0 3px 0 #0a1820,inset -10px -14px 0 rgba(80,130,160,.25)}
 .snw-ball:disabled{cursor:default;background:radial-gradient(circle at 35% 30%,#dfe9ef 0 18%,#c6d6df 60%,#9fb5c2 100%);color:#4a6474}
+.snw-yeti{margin:10px 0 0;background:linear-gradient(135deg,#1d3f55,#14303f);border:2px solid #2f5d78;border-radius:14px;padding:9px 11px;font-size:13px;line-height:1.35}
+.snw-yeti b{color:#fff}.snw-yeti .yt{font:400 17px/1.1 "Lilita One",system-ui;color:#e9f6ff;margin-bottom:3px}
+.snw-hp{height:10px;border-radius:99px;background:#0a1820;margin:6px 0 3px;overflow:hidden}.snw-hp i{display:block;height:100%;background:linear-gradient(90deg,#ff5a5a,#ff9a3c);transition:width .3s}
+.snw-yeti small{color:#9fc3d6}
+.yeti-badge{position:absolute;left:0;top:0;z-index:7;border:3px solid #0a1820;border-radius:12px;background:#e9f6ff;color:#10324a;font:400 14px/1.1 "Lilita One",system-ui;padding:5px 9px;box-shadow:0 3px 0 #0a1820;cursor:pointer;white-space:nowrap}
+.yeti-badge small{display:block;font:700 10px system-ui;color:#c0392b;letter-spacing:.04em}
+.yeti-badge[hidden]{display:none}
 .snw-day{margin:2px 0 0;text-align:center;font-size:13px;color:#cfe3ee}.snw-day b{color:#ffd23f}
 .snw-bar{height:8px;border-radius:99px;background:#0d1f29;margin:4px auto 0;width:200px;overflow:hidden}.snw-bar i{display:block;height:100%;background:#ffd23f;width:0}
 .snw-ball small{display:block;font:700 11px system-ui;letter-spacing:.06em;color:#4a7186;margin-top:2px}
@@ -68,6 +77,7 @@
     <div class="snw-eye">Mini game · <b>● live</b> <span class="snw-on"></span></div>
     <h2>❄️ Snowball War</h2>
     <div class="snw-me">Connecting…</div>
+    <div class="snw-yeti" hidden></div>
     <div class="snw-pad"><button class="snw-ball" type="button">TAP<small>THROW SNOW</small></button></div>
     <div class="snw-day"></div><div class="snw-bar"><i></i></div>
     <div class="snw-gap"></div>
@@ -89,7 +99,7 @@
     const town = LS.get('ocw-snow-town') || '';
     try { ws = new WebSocket(SERVER.replace(/^http/, 'ws') + '/snow/ws?town=' + encodeURIComponent(town) + '&dev=' + DEV); } catch (e) { ws = null; return; }
     ws.onopen = () => { retry = 0; };
-    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'me') { me = m; setUsed(m.used, m.max); renderMe(); } if (m.t === 'u') setUsed(m.used + pending, m.max); if (m.t === 'b') { B = m; render(); } };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'me') { me = m; setUsed(m.used, m.max); renderMe(); } if (m.t === 'u') setUsed(m.used + pending, m.max); if (m.t === 'b') { B = m; render(); MAPB = m; } };
     ws.onclose = () => { ws = null; if (open) setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++)); };
   }
   function flush() { if (pending && ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 's', n: pending })); pending = 0; } }
@@ -124,6 +134,7 @@
   }
   function render() {
     if (!B) return;
+    renderYeti();
     $('.snw-on').textContent = B.online > 1 ? `· ${fmt(B.online)} playing now` : '';
     $('.snw-tot').textContent = fmt(B.total);
     const all = B.cc, i = me ? all.findIndex(([c]) => c === me.cc) : -1;
@@ -138,13 +149,28 @@
     if (i < 0 && me && tab !== 'towns' && B.cc.length >= 15) $('.snw-list').insertAdjacentHTML('beforeend', '<li class="mine"><span class="r">…</span><span class="f">' + FLAG(me.cc) + '</span><span>' + esc(CN(me.cc)) + '</span><span class="n">0</span></li>');
   }
 
+  const left = t => { const ms = Math.max(0, t - Date.now()), h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4); return h ? `${h}h ${m}m` : `${m}m`; };
+  function renderYeti() {
+    const el = $('.snw-yeti'), y = B && B.yeti; if (!y) { el.hidden = true; return; }
+    el.hidden = false;
+    const flag = FLAG(y.cc), hpLeft = Math.max(0, y.hp - y.dmg), pct = Math.round(hpLeft / y.hp * 100), mineC = me && me.cc === y.cc;
+    const next = y.next ? `Next target: ${FLAG(y.next.cc)} ${esc(y.next.city)}.` : '';
+    const bur = (B.buried || []).filter(b => !(b[0] === y.city && b[1] === y.cc)).map(b => `${FLAG(b[1])} ${esc(b[0])}`).join(', ');
+    if (y.state === 'down') el.innerHTML = `<div class="yt">🧊 ${flag} ${esc(CN(y.cc))} knocked out Yeti #${y.n}!</div>${esc(y.city)} is safe.${y.hero ? ` Hero city: <b>${esc(y.hero)}</b>.` : ''} <small>New Yeti in ${left(y.end)}. ${next}</small>`;
+    else el.innerHTML = `<div class="yt">🧌 Yeti #${y.n} is walking to ${flag} ${esc(y.city)}</div>
+      <div class="snw-hp"><i style="width:${pct}%"></i></div>
+      Yeti HP <b>${fmt(hpLeft)}</b> / ${fmt(y.hp)} · arrives in <b>${left(y.end)}</b><br>
+      <small>${mineC ? '<b>Your snowballs hit it!</b> Stop it or ' + esc(y.city) + ' gets buried in snow.' : 'Only snowballs from ' + flag + ' ' + esc(CN(y.cc)) + ' can hurt it.'} ${next}${bur ? ' Buried: ' + bur + '.' : ''}</small>`;
+  }
   function throwOne(ev) {
     if (!me || me.cc === 'XX') return;
     renderDay(); if (used >= MAX) return;
     pending++; mine++; used++; LS.set('ocw-snow-used', used); renderDay(); LS.set('ocw-snow-mine', mine); $('.snw-mine').textContent = fmt(mine);
     if (B) {   // subito a schermo, il server conferma tra un attimo
       const e = B.cc.find(([c]) => c === me.cc); if (e) e[1]++; else B.cc.push([me.cc, 1]);
-      B.cc.sort((a, b) => b[1] - a[1]); B.total++; render();
+      B.cc.sort((a, b) => b[1] - a[1]); B.total++;
+      if (B.yeti && B.yeti.state === 'walk' && B.yeti.cc === me.cc) B.yeti.dmg = Math.min(B.yeti.hp, B.yeti.dmg + 1);
+      render();
     }
     const pad = $('.snw-pad'), dx = (Math.random() * 120 - 60) + 'px';
     const p = document.createElement('i'); p.className = 'snw-p'; p.style.setProperty('--dx', dx); pad.appendChild(p); setTimeout(() => p.remove(), 750);
@@ -184,6 +210,84 @@
       setTimeout(() => { if (!open && ws) { try { ws.close(); } catch (e) { } ws = null; } }, 1500);
     }
   }
+  // ---- lo Yeti e le città sepolte sulla mappa ----
+  let MAPB = null, ygrp = null, ybody = null, buriedG = null, buriedKey = '', site = null;
+  const ybadge = document.createElement('button'); ybadge.type = 'button'; ybadge.className = 'yeti-badge'; ybadge.hidden = true; ybadge.onclick = () => show(true);
+  function townV(city, cc) { const X = window.OCW_SITE_X; const t = X && X.towns ? X.towns().find(t => t.v && t.v.cc === cc && t.v.name === city) : null; return t ? t.v : null; }
+  function radius(v) { let r = 30; for (const L of v.lots || []) r = Math.max(r, Math.hypot(L.x, L.y) + 25); return r * v.k / 1000; }
+  function buildYeti(T) {   // yeti low poly: pelo bianco, faccia azzurra, occhi neri, braccia lunghe
+    const g = new T.Group(), M = (c, e) => new T.MeshLambertMaterial({ color: c, emissive: e || 0x000000 });
+    const box = (w, h, d, c, x, y, z, e) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), M(c, e)); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+    const fur = 0xf4f8fb, sh = 0x22343e;
+    const out = (w, h, d, x, y, z) => box(w + 0.08, h + 0.08, d * 0.5, 0x0a1820, x, y, z - d * 0.3);   // bordo scuro dietro ogni pezzo (si vede sulla mappa chiara)
+    out(0.95, 0.95, 0.65, 0, 1.15, 0); out(0.62, 0.55, 0.55, 0, 1.85, 0);
+    const legL = box(0.32, 0.7, 0.34, fur, -0.2, 0.35, 0, sh), legR = box(0.32, 0.7, 0.34, fur, 0.2, 0.35, 0, sh);
+    box(0.95, 0.95, 0.65, fur, 0, 1.15, 0, sh);
+    box(0.62, 0.55, 0.55, fur, 0, 1.85, 0, sh);
+    box(0.42, 0.34, 0.06, 0x7fc8ec, 0, 1.82, 0.28);
+    box(0.08, 0.08, 0.04, 0x0a1820, -0.1, 1.88, 0.32); box(0.08, 0.08, 0.04, 0x0a1820, 0.1, 1.88, 0.32);
+    box(0.2, 0.06, 0.04, 0x0a1820, 0, 1.72, 0.32);
+    const armL = box(0.26, 0.95, 0.28, fur, -0.62, 1.05, 0, sh), armR = box(0.26, 0.95, 0.28, fur, 0.62, 1.05, 0, sh);
+    g.userData = { legL, legR, armL, armR };
+    g.traverse(o => { if (o.isMesh) o.renderOrder = 13; });
+    return g;
+  }
+  function setBuried(T, list) {
+    const key = JSON.stringify(list.map(b => b[0] + b[1])); if (key === buriedKey) return; buriedKey = key;
+    if (buriedG) { site.api.scene.remove(buriedG); buriedG = null; }
+    if (!list.length) return;
+    buriedG = new T.Group(); buriedG.userData.items = [];
+    for (const [city, cc] of list) {
+      const v = townV(city, cc); if (!v) continue;
+      const r = radius(v), g = new T.Group();
+      const disc = new T.Mesh(new T.CylinderGeometry(r, r * 1.05, r * 0.02, 40), new T.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.82 }));
+      disc.position.y = r * 0.03; disc.renderOrder = 12; g.add(disc);
+      for (let i = 0; i < 24; i++) {   // cumuli di neve
+        const a = i * 2.4, d = r * (0.1 + 0.8 * ((i * 37) % 23) / 23), m = new T.Mesh(new T.SphereGeometry(r * 0.055, 8, 6), new T.MeshLambertMaterial({ color: 0xf6fbff }));
+        m.scale.y = 0.5; m.position.set(Math.cos(a) * d, r * 0.05, Math.sin(a) * d); m.renderOrder = 12; g.add(m);
+      }
+      g.userData.v = v; buriedG.add(g);
+    }
+    site.api.scene.add(buriedG);
+  }
+  function yetiPos(y, v) {   // parte 260 km a nord della città e cammina dritto fino a lei in 24 h
+    const t = y.state === 'down' ? (y.downAt || Date.now()) : Date.now();
+    const u = Math.max(0, Math.min(1, (t - y.start) / (y.end - y.start)));
+    return { x: v.cx, y: v.cy + 260 * (1 - u), u };
+  }
+  function hookMap() {
+    site = window.OCW_SITE; if (!site || !site.api || !site.api.THREE) return false;
+    const api = site.api, T = api.THREE;
+    ygrp = new T.Group(); ybody = buildYeti(T); ygrp.add(ybody); ygrp.visible = false; api.scene.add(ygrp);
+    document.getElementById('map').parentElement.appendChild(ybadge);
+    const r0 = api.render;
+    api.render = function () {
+      const vw = api.view, b = MAPB, y = b && b.yeti, v = y && townV(y.city, y.cc);
+      if (b) setBuried(T, b.buried || []);
+      if (buriedG) for (const g of buriedG.children) g.position.set(g.userData.v.cx - vw.x, 0, -(g.userData.v.cy - vw.y));
+      ygrp.visible = !!v; ybadge.hidden = true;
+      if (v) {
+        const p = yetiPos(y, v), S = Math.max(5, vw.h * 0.07), now = performance.now() / 1000, down = y.state === 'down';
+        ygrp.position.set(p.x - vw.x, 0, -(p.y - vw.y)); ygrp.scale.setScalar(S);
+        // la mappa si guarda dall'alto: lo yeti sta "in piedi" verso la camera (testa a nord), cammina dondolando; a terra = sdraiato
+        ybody.rotation.set(-Math.PI / 2, 0, down ? Math.PI / 2 : Math.sin(now * 3) * 0.12); ybody.position.set(0, 0.6, down ? 0 : -Math.abs(Math.sin(now * 3)) * 0.1);
+        const sw = down ? 0.9 : Math.sin(now * 3) * 0.35, U = ybody.userData;
+        U.legL.rotation.z = sw * 0.5; U.legR.rotation.z = sw * 0.5; U.armL.rotation.z = -0.3 + (down ? 1 : sw); U.armR.rotation.z = 0.3 + (down ? -1 : sw);
+        const [sx, sy, z] = api.project(p.x, p.y + S * (down ? 0.9 : 2.5), 0), mapEl = document.getElementById('map');
+        if (z <= 1 && sx > -60 && sy > -60 && sx < mapEl.clientWidth + 60 && sy < mapEl.clientHeight + 60) {
+          const hp = Math.max(0, y.hp - y.dmg);
+          ybadge.innerHTML = down ? `🧊 Yeti knocked out<small>${esc(y.city)} is safe</small>` : `🧌 YETI → ${esc(y.city)}<small>HP ${fmt(hp)} · tap to throw snow</small>`;
+          ybadge.hidden = false; ybadge.style.transform = `translate(${sx | 0}px,${sy | 0}px) translate(-50%,-100%)`;
+        }
+      }
+      r0.apply(this, arguments);
+    };
+    setInterval(() => { if (ygrp.visible && !document.hidden) site.redraw(); }, 80);   // lo yeti cammina: ridisegna
+    return true;
+  }
+  function pollMap() { if (open || document.hidden) return; fetch(SERVER + '/snow/board', { cache: 'no-store' }).then(r => r.json()).then(m => { MAPB = m; if (site) site.redraw(); }).catch(() => { }); }
+  const tH = Date.now(), ivH = setInterval(() => { if (hookMap() || Date.now() - tH > 30000) { clearInterval(ivH); pollMap(); setInterval(pollMap, 120000); } }, 400);
+
   window.OCW_SNOW = { open: () => show(true), close: () => show(false) };
 
   // il bottone ❄️ con i controlli della mappa (accanto a The Sphere)
