@@ -1,0 +1,177 @@
+// One Comment World – Snowball War (mini gioco, dal 2026-12-09). Tap = una palla di neve per il TUO paese
+// (il paese lo decide Cloudflare dall'IP: niente imbrogli) e, se vuoi, per una città della mappa di quel paese.
+// Classifiche live: paesi (stagione + oggi UTC) e città. Server: games-server/ nel repo (worker ocw-games).
+// ?play=snow apre il gioco subito (link per bio/storie). ?games=URL cambia server (test in locale).
+(() => {
+  const QS = new URLSearchParams(location.search);
+  const SERVER = (QS.get('games') || 'https://ocw-games.matteopirone1123.workers.dev').replace(/\/$/, '');
+  const SITE = location.origin + location.pathname;
+  const CN = (() => { try { const d = new Intl.DisplayNames(['en'], { type: 'region' }); return c => { try { return d.of(c) || c; } catch (e) { return c; } }; } catch (e) { return c => c; } })();
+  const FLAG = c => /^[A-Z]{2}$/.test(c) ? String.fromCodePoint(...[...c].map(x => 0x1F1E6 + x.charCodeAt(0) - 65)) : '🏳️';
+  const fmt = n => Number(n || 0).toLocaleString('en-US');
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } } };
+
+  const css = document.createElement('style');
+  css.textContent = `
+.snow-btn{background:#e9f6ff!important;color:#10324a!important}
+@media (max-width:760px){.ctl .snow-btn{width:42px;padding:0;justify-content:center;font-size:19px}.ctl .snow-btn .short,.ctl .snow-btn .long{display:none!important}}
+.snw{position:fixed;inset:0;z-index:60;background:rgba(6,18,26,.72);display:grid;place-items:center;padding:12px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.snw[hidden]{display:none}
+.snw-in{position:relative;width:min(440px,100%);max-height:calc(100dvh - 24px);overflow:auto;background:#122733;color:#eef6fa;border:3px solid #0a1820;border-radius:22px;box-shadow:0 6px 0 #0a1820;padding:16px 16px 14px}
+.snw-x{position:absolute;right:10px;top:8px;width:36px;height:36px;border-radius:50%;border:0;background:#1d3a4a;color:#fff;font-size:22px;cursor:pointer}
+.snw h2{margin:0;font:400 26px/1.05 "Lilita One",system-ui,sans-serif;letter-spacing:.3px}
+.snw-eye{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#8fd3ff;margin-bottom:4px}
+.snw-eye b{color:#7dff9a}
+.snw-me{margin:10px 0 4px;font-size:15px;line-height:1.35}
+.snw-me select{max-width:100%;margin-top:6px;font:600 14px system-ui;background:#0d1f29;color:#fff;border:2px solid #2b4d60;border-radius:10px;padding:6px 8px}
+.snw-pad{position:relative;display:grid;place-items:center;margin:8px 0 6px;height:190px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.snw-ball{width:150px;height:150px;border-radius:50%;border:4px solid #0a1820;cursor:pointer;background:radial-gradient(circle at 35% 30%,#fff 0 18%,#e8f4fb 40%,#b9d9ea 75%,#8fb9cf 100%);box-shadow:0 7px 0 #0a1820,inset -10px -14px 0 rgba(80,130,160,.25);font:400 20px "Lilita One",system-ui;color:#1d4258;transition:transform .05s;-webkit-tap-highlight-color:transparent}
+.snw-ball:active,.snw-ball.hit{transform:translateY(4px) scale(.96);box-shadow:0 3px 0 #0a1820,inset -10px -14px 0 rgba(80,130,160,.25)}
+.snw-ball small{display:block;font:700 11px system-ui;letter-spacing:.06em;color:#4a7186;margin-top:2px}
+.snw-p{position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #0a1820;pointer-events:none;animation:snwfly .7s ease-out forwards}
+@keyframes snwfly{to{transform:translate(var(--dx),-170px) scale(.4);opacity:0}}
+.snw-plus{position:absolute;left:50%;top:40px;pointer-events:none;font:400 22px "Lilita One",system-ui;color:#ffd23f;text-shadow:0 2px 0 #0a1820;animation:snwup .6s ease-out forwards}
+@keyframes snwup{to{transform:translate(var(--dx),-50px);opacity:0}}
+.snw-stat{display:flex;gap:8px;justify-content:space-between;background:#0d1f29;border-radius:14px;padding:9px 12px;font-size:13px;line-height:1.3}
+.snw-stat b{display:block;font:400 22px/1.1 "Lilita One",system-ui;color:#ffd23f}
+.snw-gap{margin:8px 0 2px;font-size:14px;text-align:center;min-height:19px}
+.snw-tabs{display:flex;gap:6px;margin:12px 0 6px}
+.snw-tabs button{flex:1;border:2px solid #2b4d60;background:#0d1f29;color:#cfe3ee;border-radius:999px;padding:6px 0;font:400 15px "Lilita One",system-ui;cursor:pointer}
+.snw-tabs button.on{background:#ffd23f;border-color:#ffd23f;color:#2a2100}
+.snw ol{list-style:none;margin:0;padding:0;font-size:14px}
+.snw li{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px}
+.snw li:nth-child(odd){background:rgba(255,255,255,.04)}
+.snw li.mine{background:rgba(255,210,63,.18);outline:2px solid rgba(255,210,63,.6)}
+.snw li .r{width:26px;color:#8fb0c2;font-weight:700}
+.snw li .f{font-size:18px}
+.snw li .n{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
+.snw-foot{display:flex;gap:8px;margin-top:12px}
+.snw-foot a,.snw-foot button{flex:1;text-align:center;text-decoration:none;border:3px solid #0a1820;border-radius:14px;padding:9px 6px;font:400 15px "Lilita One",system-ui;cursor:pointer;box-shadow:0 3px 0 #0a1820}
+.snw-foot .s1{background:#ffd23f;color:#2a2100}.snw-foot .s2{background:#e9f6ff;color:#10324a}
+.snw-note{margin:10px 0 0;font-size:12px;color:#8fb0c2;line-height:1.4}
+.snw-flake{position:absolute;top:-10px;color:#fff;opacity:.6;pointer-events:none;animation:snwfall linear forwards}
+@keyframes snwfall{to{transform:translateY(105dvh)}}
+`;
+  document.head.appendChild(css);
+
+  // città della mappa del paese di chi gioca (town.v = villaggio: {name, cc, lots}), le più grandi prima
+  const mapTowns = cc => { const X = window.OCW_SITE_X; return (X && X.towns ? X.towns() : []).filter(t => t.v && t.v.cc === cc && !t.ghost).map(t => [t.v.name, (t.v.lots || []).length]).sort((a, b) => b[1] - a[1]); };
+
+  const ov = document.createElement('div'); ov.className = 'snw'; ov.hidden = true;
+  ov.innerHTML = `<div class="snw-in" role="dialog" aria-label="Snowball War">
+    <button class="snw-x" aria-label="Close">×</button>
+    <div class="snw-eye">Mini game · <b>● live</b> <span class="snw-on"></span></div>
+    <h2>❄️ Snowball War</h2>
+    <div class="snw-me">Connecting…</div>
+    <div class="snw-pad"><button class="snw-ball" type="button">TAP<small>THROW SNOW</small></button></div>
+    <div class="snw-gap"></div>
+    <div class="snw-stat"><div>Your country<b class="snw-cc">–</b></div><div>You threw<b class="snw-mine">0</b></div><div>The world<b class="snw-tot">–</b></div></div>
+    <div class="snw-tabs"><button data-t="cc" class="on">Countries</button><button data-t="today">Today</button><button data-t="towns">Cities</button></div>
+    <ol class="snw-list"></ol>
+    <div class="snw-foot"><button class="s1 snw-share">📤 Call your country</button><a class="s2" href="https://www.instagram.com/onecommentworld/" target="_blank" rel="noopener">Follow</a></div>
+    <p class="snw-note">Your country comes from your connection, so you can only throw for your own. Pick a city of the map to throw for it too. Max ~14 throws a second. Winners go in the next reels of One Comment World.</p>
+  </div>`;
+  document.body.appendChild(ov);
+  const $ = s => ov.querySelector(s);
+  let ws = null, open = false, me = null, B = null, tab = 'cc', pending = 0, mine = +(LS.get('ocw-snow-mine') || 0), retry = 0, flakeT = null, sendT = null;
+
+  function connect() {
+    if (ws || !open) return;
+    const town = LS.get('ocw-snow-town') || '';
+    try { ws = new WebSocket(SERVER.replace(/^http/, 'ws') + '/snow/ws?town=' + encodeURIComponent(town)); } catch (e) { ws = null; return; }
+    ws.onopen = () => { retry = 0; };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'me') { me = m; renderMe(); } if (m.t === 'b') { B = m; render(); } };
+    ws.onclose = () => { ws = null; if (open) setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++)); };
+  }
+  function flush() { if (pending && ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 's', n: pending })); pending = 0; } }
+
+  function renderMe() {
+    const el = $('.snw-me');
+    if (!me) { el.textContent = 'Connecting…'; return; }
+    if (me.cc === 'XX') { el.innerHTML = 'We can\'t tell where you are (VPN?). Turn it off to throw for your country.'; return; }
+    const list = mapTowns(me.cc), cur = me.town || '';
+    el.innerHTML = `You throw for <b>${FLAG(me.cc)} ${esc(CN(me.cc))}</b>` + (list.length ? `<br><select aria-label="Your city"><option value="">+ pick your city on the map</option>${list.map(([n, h]) => `<option${n === cur ? ' selected' : ''} value="${esc(n)}">${esc(n)} · ${h} houses</option>`).join('')}</select>` : '');
+    const sel = el.querySelector('select');
+    if (sel) sel.onchange = () => { LS.set('ocw-snow-town', sel.value); if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'town', town: sel.value })); };
+  }
+  function rows() {
+    if (!B) return [];
+    if (tab === 'towns') return B.towns.map(([t, c, n]) => ({ f: FLAG(c), name: t, n, mine: me && me.cc === c && me.town === t }));
+    return (tab === 'today' ? B.today : B.cc).map(([c, n]) => ({ f: FLAG(c), name: CN(c), n, mine: me && me.cc === c }));
+  }
+  function render() {
+    if (!B) return;
+    $('.snw-on').textContent = B.online > 1 ? `· ${fmt(B.online)} playing now` : '';
+    $('.snw-tot').textContent = fmt(B.total);
+    const all = B.cc, i = me ? all.findIndex(([c]) => c === me.cc) : -1;
+    $('.snw-cc').textContent = i >= 0 ? '#' + (i + 1) : (me && me.cc !== 'XX' ? 'new' : '–');
+    const gap = $('.snw-gap');
+    if (i > 0) gap.innerHTML = `${FLAG(me.cc)} is <b>${fmt(all[i - 1][1] - all[i][1] + 1)}</b> snowballs from passing ${FLAG(all[i - 1][0])} ${esc(CN(all[i - 1][0]))}`;
+    else if (i === 0) gap.innerHTML = all[1] ? `${FLAG(me.cc)} leads the world by <b>${fmt(all[0][1] - all[1][1])}</b>. Defend it!` : `${FLAG(me.cc)} leads the world!`;
+    else gap.textContent = me && me.cc !== 'XX' ? `Be the first from ${CN(me.cc)}!` : '';
+    const r = rows().slice(0, 15);
+    $('.snw-list').innerHTML = r.length ? r.map((x, k) => `<li class="${x.mine ? 'mine' : ''}"><span class="r">${k + 1}</span><span class="f">${x.f}</span><span>${esc(x.name)}</span><span class="n">${fmt(x.n)}</span></li>`).join('')
+      : `<li><span>${tab === 'towns' ? 'No city yet: pick yours above and throw!' : 'Nobody threw yet. Be the first!'}</span></li>`;
+    if (i < 0 && me && tab !== 'towns' && B.cc.length >= 15) $('.snw-list').insertAdjacentHTML('beforeend', '<li class="mine"><span class="r">…</span><span class="f">' + FLAG(me.cc) + '</span><span>' + esc(CN(me.cc)) + '</span><span class="n">0</span></li>');
+  }
+
+  function throwOne(ev) {
+    if (!me || me.cc === 'XX') return;
+    pending++; mine++; LS.set('ocw-snow-mine', mine); $('.snw-mine').textContent = fmt(mine);
+    if (B) {   // subito a schermo, il server conferma tra un attimo
+      const e = B.cc.find(([c]) => c === me.cc); if (e) e[1]++; else B.cc.push([me.cc, 1]);
+      B.cc.sort((a, b) => b[1] - a[1]); B.total++; render();
+    }
+    const pad = $('.snw-pad'), dx = (Math.random() * 120 - 60) + 'px';
+    const p = document.createElement('i'); p.className = 'snw-p'; p.style.setProperty('--dx', dx); pad.appendChild(p); setTimeout(() => p.remove(), 750);
+    const t = document.createElement('i'); t.className = 'snw-plus'; t.textContent = '+1'; t.style.setProperty('--dx', dx); pad.appendChild(t); setTimeout(() => t.remove(), 650);
+    const b = $('.snw-ball'); b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 60);
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) { }
+    if (ev) ev.preventDefault();
+  }
+  $('.snw-ball').addEventListener('pointerdown', throwOne);
+  $('.snw-ball').addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') throwOne(e); });
+  $('.snw-ball').addEventListener('click', e => e.preventDefault());
+  ov.querySelectorAll('.snw-tabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; ov.querySelectorAll('.snw-tabs button').forEach(x => x.classList.toggle('on', x === b)); render(); });
+  $('.snw-x').onclick = () => show(false);
+  ov.addEventListener('pointerdown', e => { if (e.target === ov) show(false); });
+  $('.snw-share').onclick = () => {
+    const name = me && me.cc !== 'XX' ? CN(me.cc) : 'my country', i = B && me ? B.cc.findIndex(([c]) => c === me.cc) : -1;
+    const text = i >= 0 ? `${name} is #${i + 1} in the Snowball War on One Comment World. Throw snow for us!` : `Throw snow for ${name} in the Snowball War on One Comment World!`;
+    const url = SITE + '?play=snow';
+    if (navigator.share) navigator.share({ title: 'Snowball War', text, url }).catch(() => { });
+    else { try { navigator.clipboard.writeText(text + ' ' + url); $('.snw-share').textContent = 'Link copied ✓'; } catch (e) { } }
+  };
+
+  function flakes() {   // neve che cade dietro al pannello
+    const f = document.createElement('i'); f.className = 'snw-flake'; f.textContent = '❄';
+    f.style.left = Math.random() * 100 + 'vw'; f.style.fontSize = (8 + Math.random() * 14) + 'px'; f.style.animationDuration = (4 + Math.random() * 5) + 's';
+    ov.insertBefore(f, ov.firstChild); setTimeout(() => f.remove(), 9500);
+  }
+  function show(on) {
+    open = on; ov.hidden = !on;
+    if (on) {
+      $('.snw-mine').textContent = fmt(mine); renderMe(); render(); connect();
+      sendT = setInterval(flush, 1000); flakeT = setInterval(flakes, 260);
+      fetch(SERVER + '/snow/board', { cache: 'no-store' }).then(r => r.json()).then(m => { if (!B) { B = m; render(); } }).catch(() => { });
+      setTimeout(() => $('.snw-ball').focus({ preventScroll: true }), 50);
+    } else {
+      flush(); clearInterval(sendT); clearInterval(flakeT);
+      setTimeout(() => { if (!open && ws) { try { ws.close(); } catch (e) { } ws = null; } }, 1500);
+    }
+  }
+  window.OCW_SNOW = { open: () => show(true), close: () => show(false) };
+
+  // il bottone ❄️ con i controlli della mappa (accanto a The Sphere)
+  function addButton() {
+    const ctl = document.querySelector('.ctl'); if (!ctl) return false; if (ctl.querySelector('#c-snow')) return true;
+    const b = document.createElement('button'); b.id = 'c-snow'; b.type = 'button'; b.className = 'rules-btn snow-btn';
+    b.setAttribute('aria-label', 'Snowball War: mini game');
+    b.innerHTML = '<span aria-hidden="true">❄️</span><span class="long">Snowball War</span><span class="short">Snow</span>';
+    b.onclick = () => show(true);
+    ctl.insertBefore(b, ctl.firstChild); return true;
+  }
+  const t0 = Date.now(), iv = setInterval(() => { if (addButton() || Date.now() - t0 > 20000) clearInterval(iv); }, 300);
+  if (QS.get('play') === 'snow') setTimeout(() => show(true), 600);
+})();
