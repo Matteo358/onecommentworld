@@ -8,6 +8,11 @@
 //      POST /admin/snow/reset?key=..                   -> new season (keeps last season in "prev")
 //      POST /admin/yeti/queue?key=..  body [{city,cc}]  -> cities the next Yetis walk to (one a day)
 //      POST /admin/yeti/next?key=..                    -> end the current Yeti now and send the next one
+//      GET  /admin/export?key=..&t=players|daily|hourly|yetis[&since=YYYY-MM-DD] -> history (JSON rows)
+//
+// History (Matteo, 2026-12-09: "salva i dati importanti di chi tira"): SQLite tables in the Durable Object, written every 30 s.
+//   players(dev, cc, town, iph, first, last, total)   dev = random id of the browser, iph = salted hash of the IP (never the IP)
+//   daily(day, dev, cc, town, n)   hourly(hour, cc, town, n)   yetis(n, city, cc, hp, dmg, state, hero, start, end, towns)
 //
 // Yeti Attack: a giant Yeti walks for 24 h towards a city of the map. Every snowball thrown from THAT country hits it.
 // Enough hits (hp, based on how much that country threw the day before) and it falls; otherwise the city stays
@@ -40,7 +45,12 @@ export default {
 export class Arena {
   constructor(state, env) {
     this.state = state; this.env = env; this.sql = state.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
+      CREATE TABLE IF NOT EXISTS players(dev TEXT PRIMARY KEY, cc TEXT, town TEXT, iph TEXT, first INTEGER, last INTEGER, total INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS daily(day TEXT, dev TEXT, cc TEXT, town TEXT, n INTEGER, PRIMARY KEY(day, dev));
+      CREATE TABLE IF NOT EXISTS hourly(hour TEXT, cc TEXT, town TEXT, n INTEGER, PRIMARY KEY(hour, cc, town));
+      CREATE TABLE IF NOT EXISTS yetis(n INTEGER PRIMARY KEY, city TEXT, cc TEXT, hp INTEGER, dmg INTEGER, state TEXT, hero TEXT, start INTEGER, end INTEGER, towns TEXT);`);
+    this.hist = new Map(); this.hours = new Map();   // buffers written by save()
     this.s = null; this.dirty = false; this.ipb = new Map(); this.timer = null; this.lastFlush = Date.now();
   }
   load() {
@@ -57,6 +67,7 @@ export class Arena {
     let y = s.yeti;
     if (y && now >= y.end) {
       if (y.state === 'walk') { y.state = 'won'; s.buried.push({ city: y.city, cc: y.cc, until: now + YETI_LIFE }); }
+      this.logYeti(y);
       (s.yh = s.yh || []).unshift({ n: y.n, city: y.city, cc: y.cc, hp: y.hp, dmg: y.dmg, state: y.state, hero: y.hero || null, end: y.end });
       s.yh.length = Math.min(s.yh.length, 20); y = s.yeti = null; this.dirty = true;
     }
@@ -74,7 +85,19 @@ export class Arena {
     const tw = Object.entries(y.towns || {}).sort((a, b) => b[1] - a[1]).slice(0, 5);
     return { n: y.n, city: y.city, cc: y.cc, hp: y.hp, dmg: y.dmg, start: y.start, end: y.end, state: y.state, hero: y.hero || null, towns: tw, next: this.s.yq[0] || null };
   }
-  save() { if (!this.dirty) return; this.sql.exec("INSERT OR REPLACE INTO kv(k,v) VALUES('snow',?)", JSON.stringify(this.s)); this.dirty = false; this.lastFlush = Date.now(); }
+  save() {
+    if (!this.dirty) return; this.sql.exec("INSERT OR REPLACE INTO kv(k,v) VALUES('snow',?)", JSON.stringify(this.s)); this.dirty = false; this.lastFlush = Date.now();
+    const now = Date.now();
+    for (const [k, h] of this.hist) {
+      const [day, dev] = k.split('|');
+      this.sql.exec('INSERT INTO daily(day,dev,cc,town,n) VALUES(?,?,?,?,?) ON CONFLICT(day,dev) DO UPDATE SET n=n+excluded.n, town=excluded.town', day, dev, h.cc, h.town, h.n);
+      this.sql.exec('INSERT INTO players(dev,cc,town,iph,first,last,total) VALUES(?,?,?,?,?,?,?) ON CONFLICT(dev) DO UPDATE SET cc=excluded.cc, town=excluded.town, iph=excluded.iph, last=excluded.last, total=total+excluded.total', dev, h.cc, h.town, h.iph, now, now, h.n);
+    }
+    for (const [k, n] of this.hours) { const [hour, cc, town] = k.split('|'); this.sql.exec('INSERT INTO hourly(hour,cc,town,n) VALUES(?,?,?,?) ON CONFLICT(hour,cc,town) DO UPDATE SET n=n+excluded.n', hour, cc, town, n); }
+    this.hist.clear(); this.hours.clear();
+    if (this.s.yeti) this.logYeti(this.s.yeti);
+  }
+  logYeti(y) { this.sql.exec('INSERT OR REPLACE INTO yetis(n,city,cc,hp,dmg,state,hero,start,end,towns) VALUES(?,?,?,?,?,?,?,?,?,?)', y.n, y.city, y.cc, y.hp, y.dmg, y.state, y.hero || null, y.start, y.end, JSON.stringify(y.towns || {})); }
   roll() {   // new UTC day: today -> yesterday (for "yesterday's winner")
     const d = day(); if (this.s.day === d) return;
     const top = Object.entries(this.s.today).sort((a, b) => b[1] - a[1]).slice(0, 10);
@@ -97,10 +120,23 @@ export class Arena {
       const town = cleanTown(url.searchParams.get('town')), d0 = String(url.searchParams.get('dev') || '');
       const dev = /^[a-z0-9]{8,32}$/.test(d0) ? d0 : 'ip:' + ip;
       this.roll();
-      pair[1].serializeAttachment({ ip, cc, town, dev, tok: RATE * 2, at: Date.now() });
+      const hb = await crypto.subtle.digest('SHA-256', new TextEncoder().encode((this.env.ADMIN_KEY || 'ocw') + '|' + ip));
+      const iph = [...new Uint8Array(hb)].slice(0, 6).map(x => x.toString(16).padStart(2, '0')).join('');
+      pair[1].serializeAttachment({ ip, iph, cc, town, dev, tok: RATE * 2, at: Date.now() });
       pair[1].send(JSON.stringify({ t: 'me', cc, town, used: this.s.used.dev[dev] || 0, max: DAILY })); pair[1].send(JSON.stringify(this.board()));
       this.tick();
       return new Response(null, { status: 101, webSocket: pair[0] });
+    }
+    if (url.pathname === '/admin/export') {
+      if (!this.env.ADMIN_KEY || url.searchParams.get('key') !== this.env.ADMIN_KEY) return json({ ok: false }, 403);
+      this.dirty = true; this.save();
+      const t = url.searchParams.get('t'), since = url.searchParams.get('since') || '0000';
+      const Q = { players: ['SELECT * FROM players WHERE date(last/1000,\'unixepoch\') >= ? ORDER BY total DESC LIMIT 50000', since],
+        daily: ['SELECT * FROM daily WHERE day >= ? ORDER BY day, n DESC LIMIT 50000', since],
+        hourly: ['SELECT * FROM hourly WHERE hour >= ? ORDER BY hour LIMIT 50000', since],
+        yetis: ['SELECT * FROM yetis WHERE date(start/1000,\'unixepoch\') >= ? ORDER BY n', since] }[t];
+      if (!Q) return json({ ok: false, error: 't = players|daily|hourly|yetis' }, 400);
+      return json({ ok: true, t, rows: [...this.sql.exec(Q[0], Q[1])] });
     }
     if (url.pathname.startsWith('/admin/')) {
       if (req.method !== 'POST' || !this.env.ADMIN_KEY || url.searchParams.get('key') !== this.env.ADMIN_KEY) return json({ ok: false }, 403);
@@ -152,6 +188,9 @@ export class Arena {
       y.dmg = Math.min(y.hp, y.dmg + n); if (a.town && (a.town in y.towns || Object.keys(y.towns).length < 500)) y.towns[a.town] = (y.towns[a.town] || 0) + n;
       if (y.dmg >= y.hp) { y.state = 'down'; y.downAt = Date.now(); const h = Object.entries(y.towns).sort((p, q) => q[1] - p[1])[0]; y.hero = h ? h[0] : null; }
     }
+    const hk = s.day + '|' + dev, h = this.hist.get(hk) || { cc: a.cc, town: a.town || '', iph: a.iph || '', n: 0 };
+    h.n += n; h.town = a.town || ''; this.hist.set(hk, h);
+    const ok = new Date().toISOString().slice(0, 13) + '|' + a.cc + '|' + (a.town || ''); this.hours.set(ok, (this.hours.get(ok) || 0) + n);
     if (a.town) { const k = a.cc + '|' + a.town; if (k in s.towns || Object.keys(s.towns).length < MAX_TOWNS) s.towns[k] = (s.towns[k] || 0) + n; }
     this.dirty = true; this.tick();
   }
