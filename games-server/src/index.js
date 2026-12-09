@@ -3,15 +3,17 @@
 // and, optionally, for one town of the map in that country. Live leaderboards: countries (all time + today UTC) and towns.
 //
 // HTTP GET /snow/board              -> current board (JSON)
-//      GET /snow/ws?town=Name       -> WebSocket
+//      GET /snow/ws?town=Name&dev=ID -> WebSocket (dev = random id kept by the browser, for the daily limit)
 //      POST /admin/snow/town?key=..&cc=RO&town=X&n=0   -> fix/delete a town (n=0 deletes)
 //      POST /admin/snow/reset?key=..                   -> new season (keeps last season in "prev")
 // WS  C->S {t:"s",n}            n snowballs thrown since the last message (capped by a token bucket)
 //         {t:"town",town}       change town
-//     S->C {t:"me",cc,town}     {t:"b",...board}  (every 2 s while somebody is connected)
+//     S->C {t:"me",cc,town,used,max}  {t:"u",used} (after each accepted batch)  {t:"b",...board}  (every 2 s while somebody is connected)
 
 const RATE = 14;          // max snowballs per second per connection (fast human thumbs ~10-12)
 const IP_RATE = 40;       // max per second per IP (several phones behind one mobile IP)
+const DAILY = 1000;       // snowballs per person per UTC day (Matteo, 2026-12-09)
+const IP_DAILY = 8000;    // per IP per day (many phones can share one mobile IP)
 const MAX_TOWNS = 6000;   // town keys kept (anything more is ignored: stops junk names)
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS } });
@@ -38,12 +40,13 @@ export class Arena {
     const r = [...this.sql.exec("SELECT v FROM kv WHERE k='snow'")][0];
     this.s = r ? JSON.parse(r.v) : null;
     if (!this.s) this.s = { season: 1, since: Date.now(), total: 0, cc: {}, towns: {}, day: day(), today: {}, yday: null, prev: null };
+    if (!this.s.used || this.s.used.day !== this.s.day) this.s.used = { day: this.s.day, dev: {}, ip: {} };
   }
   save() { if (!this.dirty) return; this.sql.exec("INSERT OR REPLACE INTO kv(k,v) VALUES('snow',?)", JSON.stringify(this.s)); this.dirty = false; this.lastFlush = Date.now(); }
   roll() {   // new UTC day: today -> yesterday (for "yesterday's winner")
     const d = day(); if (this.s.day === d) return;
     const top = Object.entries(this.s.today).sort((a, b) => b[1] - a[1]).slice(0, 10);
-    this.s.yday = { day: this.s.day, top }; this.s.today = {}; this.s.day = d; this.dirty = true;
+    this.s.yday = { day: this.s.day, top }; this.s.today = {}; this.s.day = d; this.s.used = { day: d, dev: {}, ip: {} }; this.dirty = true;
   }
   board(full) {
     this.roll();
@@ -59,9 +62,11 @@ export class Arena {
     if (url.pathname === '/snow/ws') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
       const pair = new WebSocketPair(); this.state.acceptWebSocket(pair[1]);
-      const town = cleanTown(url.searchParams.get('town'));
-      pair[1].serializeAttachment({ ip, cc, town, tok: RATE * 2, at: Date.now() });
-      pair[1].send(JSON.stringify({ t: 'me', cc, town })); pair[1].send(JSON.stringify(this.board()));
+      const town = cleanTown(url.searchParams.get('town')), d0 = String(url.searchParams.get('dev') || '');
+      const dev = /^[a-z0-9]{8,32}$/.test(d0) ? d0 : 'ip:' + ip;
+      this.roll();
+      pair[1].serializeAttachment({ ip, cc, town, dev, tok: RATE * 2, at: Date.now() });
+      pair[1].send(JSON.stringify({ t: 'me', cc, town, used: this.s.used.dev[dev] || 0, max: DAILY })); pair[1].send(JSON.stringify(this.board()));
       this.tick();
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
@@ -76,6 +81,7 @@ export class Arena {
         const b = this.board(true);
         this.s = { season: this.s.season + 1, since: Date.now(), total: 0, cc: {}, towns: {}, day: day(), today: {}, yday: null,
           prev: { season: b.season, since: b.since, until: Date.now(), total: b.total, top: b.cc.slice(0, 10), towns: b.towns.slice(0, 10) } };
+        this.s.used = { day: this.s.day, dev: {}, ip: {} };
         this.dirty = true; this.save(); return json({ ok: true, prev: this.s.prev });
       }
     }
@@ -85,17 +91,20 @@ export class Arena {
     this.load();
     let m; try { m = JSON.parse(raw); } catch { return; }
     const a = ws.deserializeAttachment(), now = Date.now();
-    if (m.t === 'town') { a.town = cleanTown(m.town); ws.serializeAttachment(a); ws.send(JSON.stringify({ t: 'me', cc: a.cc, town: a.town })); return; }
+    if (m.t === 'town') { a.town = cleanTown(m.town); ws.serializeAttachment(a); this.roll(); ws.send(JSON.stringify({ t: 'me', cc: a.cc, town: a.town, used: this.s.used.dev[a.dev || 'ip:' + a.ip] || 0, max: DAILY })); return; }
     if (m.t !== 's') return;
     // token buckets: per connection and per IP
     a.tok = Math.min(RATE * 3, a.tok + (now - a.at) / 1000 * RATE); a.at = now;
     let b = this.ipb.get(a.ip); if (!b) { b = { tok: IP_RATE * 3, at: now }; this.ipb.set(a.ip, b); }
     b.tok = Math.min(IP_RATE * 3, b.tok + (now - b.at) / 1000 * IP_RATE); b.at = now;
-    const n = Math.max(0, Math.min(Math.floor(+m.n || 0), Math.floor(a.tok), Math.floor(b.tok)));
-    a.tok -= n; b.tok -= n; ws.serializeAttachment(a);
-    if (!n || a.cc === 'XX') return;
     this.roll();
-    const s = this.s; s.total += n; s.cc[a.cc] = (s.cc[a.cc] || 0) + n; s.today[a.cc] = (s.today[a.cc] || 0) + n;
+    const s = this.s, U = s.used, dev = a.dev || 'ip:' + a.ip;
+    const n = Math.max(0, Math.min(Math.floor(+m.n || 0), Math.floor(a.tok), Math.floor(b.tok), DAILY - (U.dev[dev] || 0), IP_DAILY - (U.ip[a.ip] || 0)));
+    a.tok -= n; b.tok -= n; ws.serializeAttachment(a);
+    if (a.cc === 'XX') return;
+    if (n) { U.dev[dev] = (U.dev[dev] || 0) + n; U.ip[a.ip] = (U.ip[a.ip] || 0) + n; }
+    ws.send(JSON.stringify({ t: 'u', used: U.dev[dev] || 0, max: DAILY }));
+    if (!n) return; s.total += n; s.cc[a.cc] = (s.cc[a.cc] || 0) + n; s.today[a.cc] = (s.today[a.cc] || 0) + n;
     if (a.town) { const k = a.cc + '|' + a.town; if (k in s.towns || Object.keys(s.towns).length < MAX_TOWNS) s.towns[k] = (s.towns[k] || 0) + n; }
     this.dirty = true; this.tick();
   }
@@ -106,6 +115,7 @@ export class Arena {
       const socks = this.state.getWebSockets();
       if (Date.now() - this.lastFlush > 30000 || !socks.length) this.save();
       if (this.ipb.size > 5000) this.ipb.clear();
+      this.roll();
       if (!socks.length) return;
       const msg = JSON.stringify(this.board());
       for (const ws of socks) { try { ws.send(msg); } catch { } }
