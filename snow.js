@@ -4,6 +4,7 @@
 // Limite: 1000 palle al giorno (UTC) a persona (Matteo, 2026-12-09), contate dal server per dispositivo e IP.
 // Yeti Attack (dal 2026-12-09): ogni giorno uno yeti gigante cammina 24 h verso una città; solo le palle del suo paese lo colpiscono.
 // Se cade, città salva; se arriva, la città resta sepolta dalla neve sul sito per 24 h. Coda città nel server (/admin/yeti/queue).
+// Last City Standing (dal 2026-12-09): battle royale di 64 città, ogni ora UTC si congela quella con meno palle (tab Battle, ?play=battle).
 // ?play=snow apre il gioco subito (link per bio/storie). ?games=URL cambia server (test in locale).
 (() => {
   const QS = new URLSearchParams(location.search);
@@ -28,7 +29,7 @@
 .snw-eye b{color:#7dff9a}
 .snw-me{margin:10px 0 4px;font-size:15px;line-height:1.35}
 .snw-me select{max-width:100%;margin-top:6px;font:600 14px system-ui;background:#0d1f29;color:#fff;border:2px solid #2b4d60;border-radius:10px;padding:6px 8px}
-.snw-pad{position:relative;display:grid;place-items:center;margin:8px 0 6px;height:190px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.snw-pad{position:relative;display:grid;place-items:center;margin:8px 0 6px;height:170px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .snw-ball{width:150px;height:150px;border-radius:50%;border:4px solid #0a1820;cursor:pointer;background:radial-gradient(circle at 35% 30%,#fff 0 18%,#e8f4fb 40%,#b9d9ea 75%,#8fb9cf 100%);box-shadow:0 7px 0 #0a1820,inset -10px -14px 0 rgba(80,130,160,.25);font:400 20px "Lilita One",system-ui;color:#1d4258;transition:transform .05s;-webkit-tap-highlight-color:transparent}
 .snw-ball:active,.snw-ball.hit{transform:translateY(4px) scale(.96);box-shadow:0 3px 0 #0a1820,inset -10px -14px 0 rgba(80,130,160,.25)}
 .snw-ball:disabled{cursor:default;background:radial-gradient(circle at 35% 30%,#dfe9ef 0 18%,#c6d6df 60%,#9fb5c2 100%);color:#4a6474}
@@ -39,6 +40,10 @@
 .yeti-badge{position:absolute;left:0;top:0;z-index:7;border:3px solid #0a1820;border-radius:12px;background:#e9f6ff;color:#10324a;font:400 14px/1.1 "Lilita One",system-ui;padding:5px 9px;box-shadow:0 3px 0 #0a1820;cursor:pointer;white-space:nowrap}
 .yeti-badge small{display:block;font:700 10px system-ui;color:#c0392b;letter-spacing:.04em}
 .yeti-badge[hidden]{display:none}
+.snw-br{margin:10px 0 0;background:linear-gradient(135deg,#3a2350,#24183a);border:2px solid #6a4a8c;border-radius:14px;padding:9px 11px;font-size:13px;line-height:1.35;cursor:pointer}
+.snw-br .yt{font:400 17px/1.1 "Lilita One",system-ui;color:#f4e9ff;margin-bottom:3px}.snw-br b{color:#fff}.snw-br small{color:#cdb7e6}
+.snw li.out{opacity:.45}.snw li.danger{background:rgba(255,90,90,.18)}
+.snw-tabs button{font-size:14px}
 .snw-day{margin:2px 0 0;text-align:center;font-size:13px;color:#cfe3ee}.snw-day b{color:#ffd23f}
 .snw-bar{height:8px;border-radius:99px;background:#0d1f29;margin:4px auto 0;width:200px;overflow:hidden}.snw-bar i{display:block;height:100%;background:#ffd23f;width:0}
 .snw-ball small{display:block;font:700 11px system-ui;letter-spacing:.06em;color:#4a7186;margin-top:2px}
@@ -77,12 +82,13 @@
     <div class="snw-eye">Mini game · <b>● live</b> <span class="snw-on"></span></div>
     <h2>❄️ Snowball War</h2>
     <div class="snw-me">Connecting…</div>
-    <div class="snw-yeti" hidden></div>
     <div class="snw-pad"><button class="snw-ball" type="button">TAP<small>THROW SNOW</small></button></div>
     <div class="snw-day"></div><div class="snw-bar"><i></i></div>
+    <div class="snw-yeti" hidden></div>
+    <div class="snw-br" hidden></div>
     <div class="snw-gap"></div>
     <div class="snw-stat"><div>Your country<b class="snw-cc">–</b></div><div>You threw<b class="snw-mine">0</b></div><div>The world<b class="snw-tot">–</b></div></div>
-    <div class="snw-tabs"><button data-t="cc" class="on">Countries</button><button data-t="today">Today</button><button data-t="towns">Cities</button></div>
+    <div class="snw-tabs"><button data-t="br">⚔️ Battle</button><button data-t="cc" class="on">Countries</button><button data-t="today">Today</button><button data-t="towns">Cities</button></div>
     <ol class="snw-list"></ol>
     <div class="snw-foot"><button class="s1 snw-share">📤 Call your country</button><a class="s2" href="https://www.instagram.com/onecommentworld/" target="_blank" rel="noopener">Follow</a></div>
     <p class="snw-note">Your country comes from your connection, so you can only throw for your own. Pick a city of the map to throw for it too. 1,000 snowballs per person a day (resets at midnight UTC). Winners go in the next reels of One Comment World.</p>
@@ -123,18 +129,40 @@
     if (!me) { el.textContent = 'Connecting…'; return; }
     if (me.cc === 'XX') { el.innerHTML = 'We can\'t tell where you are (VPN?). Turn it off to throw for your country.'; return; }
     const list = mapTowns(me.cc), cur = me.town || '';
-    el.innerHTML = `You throw for <b>${FLAG(me.cc)} ${esc(CN(me.cc))}</b>` + (list.length ? `<br><select aria-label="Your city"><option value="">+ pick your city on the map</option>${list.map(([n, h]) => `<option${n === cur ? ' selected' : ''} value="${esc(n)}">${esc(n)} · ${h} houses</option>`).join('')}</select>` : '');
+    el.innerHTML = `You throw for <b>${FLAG(me.cc)} ${esc(CN(me.cc))}</b>` + (list.length ? `<br><select aria-label="Your city"><option value="">+ pick your city on the map</option>${list.map(([n, h]) => `<option${n === cur ? ' selected' : ''} value="${esc(n)}">${brAlive(n, me.cc) ? '⚔️ ' : ''}${esc(n)} · ${h} houses</option>`).join('')}</select>` : '');
     const sel = el.querySelector('select');
     if (sel) sel.onchange = () => { LS.set('ocw-snow-town', sel.value); if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'town', town: sel.value })); };
   }
+  const brAlive = (city, cc) => !!(B && B.br && B.br.state === 'live' && B.br.cities.some(c => c[0] === city && c[1] === cc && !c[3]));
+  function brSorted() {   // vive per palle, poi congelate (l'ultima congelata prima)
+    const cs = B.br.cities.slice();
+    return cs.sort((a, b) => (!!a[3] - !!b[3]) || (a[3] ? a[4] - b[4] : b[2] - a[2]));
+  }
+  function renderBr() {
+    const el = $('.snw-br'), b = B && B.br; if (!b) { el.hidden = true; return; }
+    el.hidden = false; el.onclick = () => { tab = 'br'; ov.querySelectorAll('.snw-tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === 'br')); render(); };
+    if (b.state === 'over') {
+      el.innerHTML = b.winner ? `<div class="yt">🏆 ${FLAG(b.winner[1])} ${esc(b.winner[0])} won Last City Standing #${b.n}!</div><small>${b.restart ? 'Next battle starts in ' + left(b.restart) + '. ' : ''}Same 64 cities, everyone back to zero.</small>` : `<div class="yt">🏟️ Last City Standing</div><small>The next battle is coming soon.</small>`;
+      return;
+    }
+    const alive = b.cities.filter(c => !c[3]).sort((x, y) => x[2] - y[2] || b.cities.indexOf(y) - b.cities.indexOf(x)), low = alive[0], mine = me && me.town && b.cities.find(c => c[0] === me.town && c[1] === me.cc);
+    const started = Date.now() >= b.next - 3600e3;
+    let you;
+    if (mine && !mine[3]) { const rk = alive.length - alive.indexOf(mine); you = `<b>${esc(mine[0])} is in!</b> #${rk} of ${alive.length} with ${fmt(mine[2])}. Every snowball counts for it.`; }
+    else if (mine) you = `${esc(mine[0])} froze (#${mine[4]}). Help another city of yours, or wait for the next battle.`;
+    else { const mineCc = me && b.cities.filter(c => c[1] === me.cc && !c[3]); you = mineCc && mineCc.length ? `Pick your city ⚔️ above to fight for it: ${mineCc.slice(0, 4).map(c => esc(c[0])).join(', ')}${mineCc.length > 4 ? '…' : ''}` : 'No city of your country in this battle: watch who survives!'; }
+    el.innerHTML = `<div class="yt">🏟️ Last City Standing #${b.n} · ${alive.length}/${b.cities.length} left</div>
+      ${started ? 'Next freeze' : 'First freeze'} in <b>${left(b.next)}</b>: the city with the fewest snowballs freezes. Now last: ${FLAG(low[1])} <b>${esc(low[0])}</b> (${fmt(low[2])}).<br><small>${you}</small>`;
+  }
   function rows() {
     if (!B) return [];
+    if (tab === 'br') { if (!B.br) return []; const al = B.br.cities.filter(c => !c[3]).length; return brSorted().map((c, k) => ({ f: c[3] ? '🧊' : FLAG(c[1]), name: c[0] + (c[3] ? ` (#${c[4]})` : ''), n: c[2], mine: me && me.cc === c[1] && me.town === c[0], out: !!c[3], danger: !c[3] && k === al - 1 && al > 1 })); }
     if (tab === 'towns') return B.towns.map(([t, c, n]) => ({ f: FLAG(c), name: t, n, mine: me && me.cc === c && me.town === t }));
     return (tab === 'today' ? B.today : B.cc).map(([c, n]) => ({ f: FLAG(c), name: CN(c), n, mine: me && me.cc === c }));
   }
   function render() {
     if (!B) return;
-    renderYeti();
+    renderYeti(); renderBr();
     $('.snw-on').textContent = B.online > 1 ? `· ${fmt(B.online)} playing now` : '';
     $('.snw-tot').textContent = fmt(B.total);
     const all = B.cc, i = me ? all.findIndex(([c]) => c === me.cc) : -1;
@@ -143,13 +171,13 @@
     if (i > 0) gap.innerHTML = `${FLAG(me.cc)} is <b>${fmt(all[i - 1][1] - all[i][1] + 1)}</b> snowballs from passing ${FLAG(all[i - 1][0])} ${esc(CN(all[i - 1][0]))}`;
     else if (i === 0) gap.innerHTML = all[1] ? `${FLAG(me.cc)} leads the world by <b>${fmt(all[0][1] - all[1][1])}</b>. Defend it!` : `${FLAG(me.cc)} leads the world!`;
     else gap.textContent = me && me.cc !== 'XX' ? `Be the first from ${CN(me.cc)}!` : '';
-    const r = rows().slice(0, 15);
-    $('.snw-list').innerHTML = r.length ? r.map((x, k) => `<li class="${x.mine ? 'mine' : ''}"><span class="r">${k + 1}</span><span class="f">${x.f}</span><span>${esc(x.name)}</span><span class="n">${fmt(x.n)}</span></li>`).join('')
+    const r = rows().slice(0, tab === 'br' ? 64 : 15);
+    $('.snw-list').innerHTML = r.length ? r.map((x, k) => `<li class="${x.mine ? 'mine' : ''}${x.out ? ' out' : ''}${x.danger ? ' danger' : ''}"><span class="r">${k + 1}</span><span class="f">${x.f}</span><span>${esc(x.name)}</span><span class="n">${fmt(x.n)}</span></li>`).join('')
       : `<li><span>${tab === 'towns' ? 'No city yet: pick yours above and throw!' : 'Nobody threw yet. Be the first!'}</span></li>`;
-    if (i < 0 && me && tab !== 'towns' && B.cc.length >= 15) $('.snw-list').insertAdjacentHTML('beforeend', '<li class="mine"><span class="r">…</span><span class="f">' + FLAG(me.cc) + '</span><span>' + esc(CN(me.cc)) + '</span><span class="n">0</span></li>');
+    if (i < 0 && me && tab !== 'towns' && tab !== 'br' && B.cc.length >= 15) $('.snw-list').insertAdjacentHTML('beforeend', '<li class="mine"><span class="r">…</span><span class="f">' + FLAG(me.cc) + '</span><span>' + esc(CN(me.cc)) + '</span><span class="n">0</span></li>');
   }
 
-  const left = t => { const ms = Math.max(0, t - Date.now()), h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4); return h ? `${h}h ${m}m` : `${m}m`; };
+  const left = t => { const ms = Math.max(0, t - Date.now()), h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4); return h ? `${h}h ${m}m` : m ? `${m}m` : '<1m'; };
   function renderYeti() {
     const el = $('.snw-yeti'), y = B && B.yeti; if (!y) { el.hidden = true; return; }
     el.hidden = false;
@@ -169,6 +197,7 @@
     if (B) {   // subito a schermo, il server conferma tra un attimo
       const e = B.cc.find(([c]) => c === me.cc); if (e) e[1]++; else B.cc.push([me.cc, 1]);
       B.cc.sort((a, b) => b[1] - a[1]); B.total++;
+      if (B.br && B.br.state === 'live' && me.town) { const c = B.br.cities.find(c => c[0] === me.town && c[1] === me.cc && !c[3]); if (c) c[2]++; }
       if (B.yeti && B.yeti.state === 'walk' && B.yeti.cc === me.cc) B.yeti.dmg = Math.min(B.yeti.hp, B.yeti.dmg + 1);
       render();
     }
@@ -233,18 +262,18 @@
     return g;
   }
   function setBuried(T, list) {
-    const key = JSON.stringify(list.map(b => b[0] + b[1])); if (key === buriedKey) return; buriedKey = key;
+    const key = JSON.stringify(list.map(b => b[0] + b[1] + (b[3] || ''))); if (key === buriedKey) return; buriedKey = key;
     if (buriedG) { site.api.scene.remove(buriedG); buriedG = null; }
     if (!list.length) return;
     buriedG = new T.Group(); buriedG.userData.items = [];
-    for (const [city, cc] of list) {
-      const v = townV(city, cc); if (!v) continue;
+    for (const [city, cc, , kind] of list) {
+      const v = townV(city, cc); if (!v) continue; const ice = kind === 'ice';
       const r = radius(v), g = new T.Group();
-      const disc = new T.Mesh(new T.CylinderGeometry(r, r * 1.05, r * 0.02, 40), new T.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.82 }));
+      const disc = new T.Mesh(new T.CylinderGeometry(r, r * 1.05, r * 0.02, 40), new T.MeshLambertMaterial({ color: ice ? 0x9fdcff : 0xffffff, transparent: true, opacity: ice ? 0.7 : 0.82 }));
       disc.position.y = r * 0.03; disc.renderOrder = 12; g.add(disc);
       for (let i = 0; i < 24; i++) {   // cumuli di neve
-        const a = i * 2.4, d = r * (0.1 + 0.8 * ((i * 37) % 23) / 23), m = new T.Mesh(new T.SphereGeometry(r * 0.055, 8, 6), new T.MeshLambertMaterial({ color: 0xf6fbff }));
-        m.scale.y = 0.5; m.position.set(Math.cos(a) * d, r * 0.05, Math.sin(a) * d); m.renderOrder = 12; g.add(m);
+        const a = i * 2.4, d = r * (0.1 + 0.8 * ((i * 37) % 23) / 23), m = new T.Mesh(ice ? new T.OctahedronGeometry(r * 0.06) : new T.SphereGeometry(r * 0.055, 8, 6), new T.MeshLambertMaterial({ color: ice ? 0xd8f3ff : 0xf6fbff, emissive: ice ? 0x123a50 : 0x000000 }));
+        m.scale.y = ice ? 1.6 : 0.5; m.position.set(Math.cos(a) * d, r * 0.05, Math.sin(a) * d); m.renderOrder = 12; g.add(m);
       }
       g.userData.v = v; buriedG.add(g);
     }
@@ -263,7 +292,7 @@
     const r0 = api.render;
     api.render = function () {
       const vw = api.view, b = MAPB, y = b && b.yeti, v = y && townV(y.city, y.cc);
-      if (b) setBuried(T, b.buried || []);
+      if (b) setBuried(T, (b.buried || []).concat(b.br ? b.br.cities.filter(c => c[3]).map(c => [c[0], c[1], 0, 'ice']) : []));
       if (buriedG) for (const g of buriedG.children) g.position.set(g.userData.v.cx - vw.x, 0, -(g.userData.v.cy - vw.y));
       ygrp.visible = !!v; ybadge.hidden = true;
       if (v) {
@@ -301,4 +330,5 @@
   }
   const t0 = Date.now(), iv = setInterval(() => { if (addButton() || Date.now() - t0 > 20000) clearInterval(iv); }, 300);
   if (QS.get('play') === 'snow') setTimeout(() => show(true), 600);
+  if (QS.get('play') === 'battle') setTimeout(() => { tab = 'br'; ov.querySelectorAll('.snw-tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === 'br')); show(true); }, 600);
 })();
