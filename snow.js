@@ -1,6 +1,7 @@
 // One Comment World – Snowball War (mini gioco, dal 2026-12-09). Tap = una palla di neve per il TUO paese
 // (il paese lo decide Cloudflare dall'IP: niente imbrogli) e, se vuoi, per una città della mappa di quel paese.
 // Classifiche live: paesi (stagione + oggi UTC) e città. Server: games-server/ nel repo (worker ocw-games).
+// Limite: 1000 palle al giorno (UTC) a persona (Matteo, 2026-12-09), contate dal server per dispositivo e IP.
 // ?play=snow apre il gioco subito (link per bio/storie). ?games=URL cambia server (test in locale).
 (() => {
   const QS = new URLSearchParams(location.search);
@@ -28,6 +29,9 @@
 .snw-pad{position:relative;display:grid;place-items:center;margin:8px 0 6px;height:190px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .snw-ball{width:150px;height:150px;border-radius:50%;border:4px solid #0a1820;cursor:pointer;background:radial-gradient(circle at 35% 30%,#fff 0 18%,#e8f4fb 40%,#b9d9ea 75%,#8fb9cf 100%);box-shadow:0 7px 0 #0a1820,inset -10px -14px 0 rgba(80,130,160,.25);font:400 20px "Lilita One",system-ui;color:#1d4258;transition:transform .05s;-webkit-tap-highlight-color:transparent}
 .snw-ball:active,.snw-ball.hit{transform:translateY(4px) scale(.96);box-shadow:0 3px 0 #0a1820,inset -10px -14px 0 rgba(80,130,160,.25)}
+.snw-ball:disabled{cursor:default;background:radial-gradient(circle at 35% 30%,#dfe9ef 0 18%,#c6d6df 60%,#9fb5c2 100%);color:#4a6474}
+.snw-day{margin:2px 0 0;text-align:center;font-size:13px;color:#cfe3ee}.snw-day b{color:#ffd23f}
+.snw-bar{height:8px;border-radius:99px;background:#0d1f29;margin:4px auto 0;width:200px;overflow:hidden}.snw-bar i{display:block;height:100%;background:#ffd23f;width:0}
 .snw-ball small{display:block;font:700 11px system-ui;letter-spacing:.06em;color:#4a7186;margin-top:2px}
 .snw-p{position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #0a1820;pointer-events:none;animation:snwfly .7s ease-out forwards}
 @keyframes snwfly{to{transform:translate(var(--dx),-170px) scale(.4);opacity:0}}
@@ -65,27 +69,45 @@
     <h2>❄️ Snowball War</h2>
     <div class="snw-me">Connecting…</div>
     <div class="snw-pad"><button class="snw-ball" type="button">TAP<small>THROW SNOW</small></button></div>
+    <div class="snw-day"></div><div class="snw-bar"><i></i></div>
     <div class="snw-gap"></div>
     <div class="snw-stat"><div>Your country<b class="snw-cc">–</b></div><div>You threw<b class="snw-mine">0</b></div><div>The world<b class="snw-tot">–</b></div></div>
     <div class="snw-tabs"><button data-t="cc" class="on">Countries</button><button data-t="today">Today</button><button data-t="towns">Cities</button></div>
     <ol class="snw-list"></ol>
     <div class="snw-foot"><button class="s1 snw-share">📤 Call your country</button><a class="s2" href="https://www.instagram.com/onecommentworld/" target="_blank" rel="noopener">Follow</a></div>
-    <p class="snw-note">Your country comes from your connection, so you can only throw for your own. Pick a city of the map to throw for it too. Max ~14 throws a second. Winners go in the next reels of One Comment World.</p>
+    <p class="snw-note">Your country comes from your connection, so you can only throw for your own. Pick a city of the map to throw for it too. 1,000 snowballs per person a day (resets at midnight UTC). Winners go in the next reels of One Comment World.</p>
   </div>`;
   document.body.appendChild(ov);
   const $ = s => ov.querySelector(s);
+  const DAY = () => new Date().toISOString().slice(0, 10);
+  let DEV = LS.get('ocw-dev'); if (!DEV || !/^[a-z0-9]{8,32}$/.test(DEV)) { DEV = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => (x % 36).toString(36)).join(''); LS.set('ocw-dev', DEV); }
+  let MAX = 1000, used = LS.get('ocw-snow-day') === DAY() ? +(LS.get('ocw-snow-used') || 0) : 0;
   let ws = null, open = false, me = null, B = null, tab = 'cc', pending = 0, mine = +(LS.get('ocw-snow-mine') || 0), retry = 0, flakeT = null, sendT = null;
 
   function connect() {
     if (ws || !open) return;
     const town = LS.get('ocw-snow-town') || '';
-    try { ws = new WebSocket(SERVER.replace(/^http/, 'ws') + '/snow/ws?town=' + encodeURIComponent(town)); } catch (e) { ws = null; return; }
+    try { ws = new WebSocket(SERVER.replace(/^http/, 'ws') + '/snow/ws?town=' + encodeURIComponent(town) + '&dev=' + DEV); } catch (e) { ws = null; return; }
     ws.onopen = () => { retry = 0; };
-    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'me') { me = m; renderMe(); } if (m.t === 'b') { B = m; render(); } };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'me') { me = m; setUsed(m.used, m.max); renderMe(); } if (m.t === 'u') setUsed(m.used + pending, m.max); if (m.t === 'b') { B = m; render(); } };
     ws.onclose = () => { ws = null; if (open) setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++)); };
   }
   function flush() { if (pending && ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 's', n: pending })); pending = 0; } }
 
+  function setUsed(u, max) {   // il server ha l'ultima parola sul conteggio di oggi
+    if (max) MAX = max; if (typeof u === 'number') used = Math.max(0, Math.min(MAX, u));
+    LS.set('ocw-snow-day', DAY()); LS.set('ocw-snow-used', used); renderDay();
+  }
+  function renderDay() {
+    if (LS.get('ocw-snow-day') !== DAY()) { used = 0; LS.set('ocw-snow-day', DAY()); LS.set('ocw-snow-used', 0); }
+    const left = MAX - used, b = $('.snw-ball'), out = left <= 0;
+    $('.snw-bar i').style.width = Math.min(100, used / MAX * 100) + '%';
+    if (out) {
+      const ms = Date.parse(DAY() + 'T00:00:00Z') + 864e5 - Date.now(), h = Math.floor(ms / 36e5), mn = Math.floor(ms % 36e5 / 6e4);
+      $('.snw-day').innerHTML = `<b>Out of snow for today!</b> New snowballs in ${h}h ${mn}m. Call your friends to keep throwing.`;
+    } else $('.snw-day').innerHTML = `Snowballs left today: <b>${fmt(left)}</b> / ${fmt(MAX)}`;
+    if (b.disabled !== out) { b.disabled = out; b.innerHTML = out ? 'DONE<small>BACK TOMORROW</small>' : 'TAP<small>THROW SNOW</small>'; }
+  }
   function renderMe() {
     const el = $('.snw-me');
     if (!me) { el.textContent = 'Connecting…'; return; }
@@ -118,7 +140,8 @@
 
   function throwOne(ev) {
     if (!me || me.cc === 'XX') return;
-    pending++; mine++; LS.set('ocw-snow-mine', mine); $('.snw-mine').textContent = fmt(mine);
+    renderDay(); if (used >= MAX) return;
+    pending++; mine++; used++; LS.set('ocw-snow-used', used); renderDay(); LS.set('ocw-snow-mine', mine); $('.snw-mine').textContent = fmt(mine);
     if (B) {   // subito a schermo, il server conferma tra un attimo
       const e = B.cc.find(([c]) => c === me.cc); if (e) e[1]++; else B.cc.push([me.cc, 1]);
       B.cc.sort((a, b) => b[1] - a[1]); B.total++; render();
@@ -153,7 +176,7 @@
     open = on; ov.hidden = !on;
     if (on) {
       $('.snw-mine').textContent = fmt(mine); renderMe(); render(); connect();
-      sendT = setInterval(flush, 1000); flakeT = setInterval(flakes, 260);
+      renderDay(); sendT = setInterval(() => { flush(); renderDay(); }, 1000); flakeT = setInterval(flakes, 260);
       fetch(SERVER + '/snow/board', { cache: 'no-store' }).then(r => r.json()).then(m => { if (!B) { B = m; render(); } }).catch(() => { });
       setTimeout(() => $('.snw-ball').focus({ preventScroll: true }), 50);
     } else {
