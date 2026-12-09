@@ -8,7 +8,13 @@
 //      POST /admin/snow/reset?key=..                   -> new season (keeps last season in "prev")
 //      POST /admin/yeti/queue?key=..  body [{city,cc}]  -> cities the next Yetis walk to (one a day)
 //      POST /admin/yeti/next?key=..                    -> end the current Yeti now and send the next one
+//      POST /admin/br/start?key=..&first=H  body [{city,cc}] (optional, default BR_CITIES) -> new Last City Standing round
+//      POST /admin/br/stop?key=..                       -> stop the round now (no winner)
 //      GET  /admin/export?key=..&t=players|daily|hourly|yetis[&since=YYYY-MM-DD] -> history (JSON rows)
+//
+// Last City Standing (2026-12-09): battle royale of 64 cities. Snowballs thrown for an alive city of the round (your town,
+// your country) add to it. Every full UTC hour the alive city with the fewest snowballs in the round freezes, until one is left.
+// The next round starts by itself 24 h after the winner, with the same cities (or the list of the last /admin/br/start).
 //
 // History (Matteo, 2026-12-09: "salva i dati importanti di chi tira"): SQLite tables in the Durable Object, written every 30 s.
 //   players(dev, cc, town, iph, first, last, total)   dev = random id of the browser, iph = salted hash of the IP (never the IP)
@@ -26,6 +32,8 @@ const IP_RATE = 40;       // max per second per IP (several phones behind one mo
 const DAILY = 1000;       // snowballs per person per UTC day (Matteo, 2026-12-09)
 const IP_DAILY = 8000;    // per IP per day (many phones can share one mobile IP)
 const MAX_TOWNS = 6000;
+const BR_CITIES = [["Stockholm", "SE"], ["Sofia", "BG"], ["Belgrade", "RS"], ["Bucharest", "RO"], ["Athens", "GR"], ["Cluj-Napoca", "RO"], ["Gothenburg", "SE"], ["Budapest", "HU"], ["Brașov", "RO"], ["Hong Kong", "HK"], ["Thessaloniki", "GR"], ["Warsaw", "PL"], ["Iași", "RO"], ["Clinton", "CA"], ["Sarajevo", "BA"], ["Timișoara", "RO"], ["Prague", "CZ"], ["Malmö", "SE"], ["Constanța", "RO"], ["Plovdiv", "BG"], ["Uppsala", "SE"], ["Galați", "RO"], ["Oradea", "RO"], ["Suceava", "RO"], ["Novi Sad", "RS"], ["Craiova", "RO"], ["Copenhagen", "DK"], ["Toronto", "CA"], ["Varna", "BG"], ["Tel Aviv", "IL"], ["Västerås", "SE"], ["Örebro", "SE"], ["Patras", "GR"], ["Zagreb", "HR"], ["Jönköping", "SE"], ["Soria", "ES"], ["Bratislava", "SK"], ["Berlin", "DE"], ["Umeå", "SE"], ["Gävle", "SE"], ["Wrocław", "PL"], ["Niš", "RS"], ["Halmstad", "SE"], ["Kraków", "PL"], ["Calgary", "CA"], ["Istanbul", "TR"], ["Helsinki", "FI"], ["Vienna", "AT"], ["Oslo", "NO"], ["Burgas", "BG"], ["Skopje", "MK"], ["Edmonton", "CA"], ["Amsterdam", "NL"], ["Sydney", "AU"], ["Nicosia", "CY"], ["Munich", "DE"], ["Tallinn", "EE"], ["Pýrgos", "GR"], ["Poznań", "PL"], ["Sérres", "GR"], ["London", "GB"], ["Melbourne", "AU"], ["Amman", "JO"], ["Pilsen", "CZ"]];
+const BR_FIRST_H = 3, BR_PAUSE = 24 * 3600e3;
 const YETI_LIFE = 24 * 3600e3, YETI_HP_MIN = 3000, YETI_HP_MAX = 300000;
 const YETI_QUEUE = [['Bucharest','RO'],['Stockholm','SE'],['Sofia','BG'],['Belgrade','RS'],['Athens','GR'],['Cluj-Napoca','RO'],['Budapest','HU'],['Gothenburg','SE'],['Warsaw','PL'],['Thessaloniki','GR'],['Prague','CZ'],['Iași','RO'],['Plovdiv','BG'],['Novi Sad','RS']];   // town keys kept (anything more is ignored: stops junk names)
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
@@ -49,7 +57,9 @@ export class Arena {
       CREATE TABLE IF NOT EXISTS players(dev TEXT PRIMARY KEY, cc TEXT, town TEXT, iph TEXT, first INTEGER, last INTEGER, total INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS daily(day TEXT, dev TEXT, cc TEXT, town TEXT, n INTEGER, PRIMARY KEY(day, dev));
       CREATE TABLE IF NOT EXISTS hourly(hour TEXT, cc TEXT, town TEXT, n INTEGER, PRIMARY KEY(hour, cc, town));
+      CREATE TABLE IF NOT EXISTS rounds(n INTEGER PRIMARY KEY, start INTEGER, end INTEGER, winner TEXT, cc TEXT, cities TEXT);
       CREATE TABLE IF NOT EXISTS yetis(n INTEGER PRIMARY KEY, city TEXT, cc TEXT, hp INTEGER, dmg INTEGER, state TEXT, hero TEXT, start INTEGER, end INTEGER, towns TEXT);`);
+    this.H = +env.BR_HOUR_MS || 3600e3;   // BR_HOUR_MS only for local tests
     this.hist = new Map(); this.hours = new Map();   // buffers written by save()
     this.s = null; this.dirty = false; this.ipb = new Map(); this.timer = null; this.lastFlush = Date.now();
   }
@@ -61,6 +71,7 @@ export class Arena {
     if (!this.s.used || this.s.used.day !== this.s.day) this.s.used = { day: this.s.day, dev: {}, ip: {} };
     if (!this.s.yq) this.s.yq = YETI_QUEUE.map(([city, cc]) => ({ city, cc }));
     if (!this.s.buried) this.s.buried = [];
+    if (!this.s.br) this.brStart(BR_CITIES.map(x => x.slice()), BR_FIRST_H);
   }
   yeti() {   // advance the Yeti: end it when its 24 h are over, send the next one
     const s = this.s, now = Date.now();
@@ -79,6 +90,37 @@ export class Arena {
       s.yeti = { n: (s.yn = (s.yn || 0) + 1), city: q.city, cc: q.cc, hp, dmg: 0, start: now, end: now + YETI_LIFE, state: 'walk', towns: {} };
       this.dirty = true;
     }
+  }
+  br() {   // Last City Standing: freeze one city per full hour, start the next round 24 h after a winner
+    const s = this.s, now = Date.now(); let b = s.br;
+    if (!b) return;
+    if (b.state === 'over') {
+      if (now >= b.end + (this.H < 3600e3 ? this.H * 3 : BR_PAUSE) && !b.stopped) this.brStart(b.list, BR_FIRST_H);
+      return;
+    }
+    while (b.state === 'live' && now >= b.next) {
+      const alive = b.cities.filter(c => !c.out);
+      if (alive.length <= 1) break;
+      const ix = c => b.cities.indexOf(c);
+      alive.sort((x, y) => x.n - y.n || x.last - y.last || ix(y) - ix(x));   // fewest snowballs; tie: the one that threw longest ago, then the smallest city (list is biggest first)
+      const c = alive[0]; c.out = b.next; c.rank = alive.length;
+      b.log.unshift([c.city, c.cc, c.n, b.next]); b.next += this.H; this.dirty = true;
+      if (alive.length - 1 === 1) {
+        const w = alive[1]; w.rank = 1; b.state = 'over'; b.end = c.out; b.winner = [w.city, w.cc, w.n];
+        this.sql.exec('INSERT OR REPLACE INTO rounds(n,start,end,winner,cc,cities) VALUES(?,?,?,?,?,?)', b.n, b.start, b.end, w.city, w.cc, JSON.stringify(b.cities));
+      }
+    }
+  }
+  brStart(list, firstH) {
+    const H = this.H, now = Date.now(), first = Math.ceil((now + (firstH ?? BR_FIRST_H) * H) / H) * H;
+    const cities = list.map(([city, cc]) => ({ city, cc, n: 0, last: 0, out: null, rank: null }));
+    this.s.br = { n: (this.s.brn = (this.s.brn || 0) + 1), start: now, next: first, state: 'live', cities, list, log: [] };
+    this.dirty = true;
+  }
+  brPub() {
+    const b = this.s.br; if (!b) return null;
+    return { n: b.n, start: b.start, next: b.next, state: b.state, end: b.end || null, winner: b.winner || null,
+      cities: b.cities.map(c => [c.city, c.cc, c.n, c.out, c.rank]), log: b.log.slice(0, 10), restart: b.state === 'over' && !b.stopped ? b.end + BR_PAUSE : null };
   }
   yetiPub() {
     const y = this.s.yeti; if (!y) return null;
@@ -104,11 +146,11 @@ export class Arena {
     this.s.yday = { day: this.s.day, top }; this.s.ydayAll = this.s.today; this.s.today = {}; this.s.day = d; this.s.used = { day: d, dev: {}, ip: {} }; this.dirty = true;
   }
   board(full) {
-    this.roll(); this.yeti();
+    this.roll(); this.yeti(); this.br();
     const s = this.s, cc = Object.entries(s.cc).sort((a, b) => b[1] - a[1]);
     const towns = Object.entries(s.towns).sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => [k.slice(3), k.slice(0, 2), n]);
     return { t: 'b', season: s.season, since: s.since, total: s.total, online: this.state.getWebSockets().length,
-      cc: full ? cc : cc.slice(0, 60), today: Object.entries(s.today).sort((a, b) => b[1] - a[1]).slice(0, 15), towns, yday: s.yday, prev: s.prev, yeti: this.yetiPub(), buried: s.buried.map(b => [b.city, b.cc, b.until]), yh: (s.yh || []).slice(0, 5) };
+      cc: full ? cc : cc.slice(0, 60), today: Object.entries(s.today).sort((a, b) => b[1] - a[1]).slice(0, 15), towns, yday: s.yday, prev: s.prev, yeti: this.yetiPub(), br: this.brPub(), buried: s.buried.map(b => [b.city, b.cc, b.until]), yh: (s.yh || []).slice(0, 5) };
   }
   async fetch(req) {
     this.load();
@@ -134,8 +176,9 @@ export class Arena {
       const Q = { players: ['SELECT * FROM players WHERE date(last/1000,\'unixepoch\') >= ? ORDER BY total DESC LIMIT 50000', since],
         daily: ['SELECT * FROM daily WHERE day >= ? ORDER BY day, n DESC LIMIT 50000', since],
         hourly: ['SELECT * FROM hourly WHERE hour >= ? ORDER BY hour LIMIT 50000', since],
+        rounds: ['SELECT * FROM rounds WHERE date(start/1000,\'unixepoch\') >= ? ORDER BY n', since],
         yetis: ['SELECT * FROM yetis WHERE date(start/1000,\'unixepoch\') >= ? ORDER BY n', since] }[t];
-      if (!Q) return json({ ok: false, error: 't = players|daily|hourly|yetis' }, 400);
+      if (!Q) return json({ ok: false, error: 't = players|daily|hourly|yetis|rounds' }, 400);
       return json({ ok: true, t, rows: [...this.sql.exec(Q[0], Q[1])] });
     }
     if (url.pathname.startsWith('/admin/')) {
@@ -151,6 +194,15 @@ export class Arena {
         this.s.yq = q.map(x => ({ city: cleanTown(x.city), cc: String(x.cc || '').toUpperCase().slice(0, 2) })).filter(x => x.city && x.cc.length === 2);
         this.dirty = true; this.save(); return json({ ok: true, queue: this.s.yq });
       }
+      if (url.pathname === '/admin/br/start') {
+        let list = BR_CITIES.map(x => x.slice());
+        if ((req.headers.get('content-type') || '').includes('json')) { try { const q = await req.json(); if (Array.isArray(q) && q.length > 1) list = q.map(x => [cleanTown(x.city), String(x.cc || '').toUpperCase().slice(0, 2)]); } catch { } }
+        const f = url.searchParams.get('first'); this.brStart(list, f === null ? BR_FIRST_H : +f); this.save(); return json({ ok: true, br: this.brPub() });
+      }
+      if (url.pathname === '/admin/br/stop') {
+        if (this.s.br) { this.s.br.state = 'over'; this.s.br.stopped = true; this.s.br.end = Date.now(); }
+        this.dirty = true; this.save(); return json({ ok: true });
+      }
       if (url.pathname === '/admin/yeti/next') {
         if (this.s.yeti) this.s.yeti.end = Date.now();
         this.yeti(); this.dirty = true; this.save(); return json({ ok: true, yeti: this.yetiPub() });
@@ -159,7 +211,7 @@ export class Arena {
         const b = this.board(true), old = this.s;
         this.s = { season: this.s.season + 1, since: Date.now(), total: 0, cc: {}, towns: {}, day: day(), today: {}, yday: null,
           prev: { season: b.season, since: b.since, until: Date.now(), total: b.total, top: b.cc.slice(0, 10), towns: b.towns.slice(0, 10) } };
-        this.s.used = { day: this.s.day, dev: {}, ip: {} }; this.s.yq = old.yq; this.s.yeti = old.yeti; this.s.yh = old.yh; this.s.yn = old.yn; this.s.buried = old.buried || [];
+        this.s.used = { day: this.s.day, dev: {}, ip: {} }; this.s.yq = old.yq; this.s.yeti = old.yeti; this.s.yh = old.yh; this.s.yn = old.yn; this.s.br = old.br; this.s.brn = old.brn; this.s.buried = old.buried || [];
         this.dirty = true; this.save(); return json({ ok: true, prev: this.s.prev });
       }
     }
@@ -183,6 +235,8 @@ export class Arena {
     if (n) { U.dev[dev] = (U.dev[dev] || 0) + n; U.ip[a.ip] = (U.ip[a.ip] || 0) + n; }
     ws.send(JSON.stringify({ t: 'u', used: U.dev[dev] || 0, max: DAILY }));
     if (!n) return; s.total += n; s.cc[a.cc] = (s.cc[a.cc] || 0) + n; s.today[a.cc] = (s.today[a.cc] || 0) + n;
+    this.br(); const br = s.br;
+    if (br && br.state === 'live' && a.town) { const c = br.cities.find(c => !c.out && c.cc === a.cc && c.city === a.town); if (c) { c.n += n; c.last = Date.now(); } }
     this.yeti(); const y = s.yeti;
     if (y && y.state === 'walk' && y.cc === a.cc) {
       y.dmg = Math.min(y.hp, y.dmg + n); if (a.town && (a.town in y.towns || Object.keys(y.towns).length < 500)) y.towns[a.town] = (y.towns[a.town] || 0) + n;
