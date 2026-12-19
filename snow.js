@@ -179,7 +179,7 @@
 
   const left = t => { const ms = Math.max(0, t - Date.now()), h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4); return h ? `${h}h ${m}m` : m ? `${m}m` : '<1m'; };
   function renderYeti() {
-    const el = $('.snw-yeti'), y = B && B.yeti; if (!y) { el.hidden = true; return; }
+    const el = $('.snw-yeti'), y = null; if (!y) { el.hidden = true; return; }   // Yeti tolto (Matteo 19/12)
     el.hidden = false;
     const flag = FLAG(y.cc), hpLeft = Math.max(0, y.hp - y.dmg), pct = Math.round(hpLeft / y.hp * 100), mineC = me && me.cc === y.cc;
     const next = y.next ? `Next target: ${FLAG(y.next.cc)} ${esc(y.next.city)}.` : '';
@@ -285,6 +285,7 @@
     return { x: v.cx, y: v.cy + 260 * (1 - u), u };
   }
   function hookMap() {
+    return true;   // 19/12 Matteo: via Yeti e cumuli/piramidi di neve dalla mappa (resta solo il gioco Snowball War)
     site = window.OCW_SITE; if (!site || !site.api || !site.api.THREE) return false;
     const api = site.api, T = api.THREE;
     ygrp = new T.Group(); ybody = buildYeti(T); ygrp.add(ybody); ygrp.visible = false; api.scene.add(ygrp);
