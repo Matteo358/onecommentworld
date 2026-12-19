@@ -4990,6 +4990,14 @@ function followUser(u, t){
   followEl.hidden = false; followEl.querySelector('b').textContent = L.user; followEl.querySelector('span').textContent = 'Flying to ' + t.nome + '…';
   if (isPhone()) setSheet(false);
 }
+function freeSpot(){   // centro (px della mappa) della zona non coperta da barra, scheda "segui" e pannello
+  const mr = mapEl.getBoundingClientRect(), W = mr.width, H = mr.height; let top = 0, bot = H, left = 0, right = W;
+  for (const el of [document.querySelector('.bar'), followEl]) { if (!el || el.hidden) continue; const r = el.getBoundingClientRect(); if (r.height && r.top - mr.top < H * 0.5) top = Math.max(top, r.bottom - mr.top); }
+  const pn = document.querySelector('.panel');
+  if (pn) { const r = pn.getBoundingClientRect(); if (r.height) { if (W > 760) right = Math.min(right, r.left - mr.left); else bot = Math.min(bot, r.top - mr.top); } }
+  if (bot - top < 120) { top = Math.max(0, bot - 120); }
+  return [(left + right) / 2, top + (bot - top) * 0.5];
+}
 function aliveTick(now){
   if (!follow) return;
   const A = api.alive, t = follow.t;
@@ -4997,7 +5005,7 @@ function aliveTick(now){
     if (t.V && t.V.alive && A.follow(t.V, follow.u)) follow.on = true;
     else { if (now - follow.t0 > 15000) stopFollow(); return; }
   }
-  const w = A.where(); if (!w) return;
+  const lt = follow.lt; follow.lt = now; const w = A.where(); if (!w) return;
   followEl.querySelector('span').textContent = w.txt;
   followEl.querySelector('.f-ava').textContent = w.mode === 'plane' ? '✈️' : w.mode === 'car' ? '🚗' : w.mode === 'away' ? '🧳' : '🙂';
   if (flyA) return;   // la camera sta ancora arrivando
@@ -5009,8 +5017,15 @@ function aliveTick(now){
     if (v.h > 0.6 * (w.k || t.v.k)) { flyTo(panelOffset({x: w.x, y: w.y}, follow.h)); return; }
     if (Math.hypot(w.x - v.x, w.y - v.y) > v.h * 2) { flyTo(panelOffset({x: w.x, y: w.y}, v.h)); return; }   // salto lungo (es. aereo): volo di camera
     const h = v.h;
-    const p = panelOffset({x: w.x, y: w.y}, h), a = Math.min(1, 0.12);
-    v.x += (p.x - v.x) * a; v.y += (p.y - v.y) * a; dirty = true;
+    // 19/12: inseguimento legato al tempo (non ai fotogrammi) e più stretto in auto: prima l'auto scappava dalla camera sui telefoni lenti
+    const dt = Math.min(0.25, Math.max(0.001, lt ? (now - lt) / 1000 : 0.016)), k = w.mode === 'car' ? 9 : 5;
+    const a = 1 - Math.exp(-k * dt), z0 = (w.alt || 0) + 0.0028 * (w.k || t.v.k), F = freeSpot();
+    // la casa/l'auto va al centro dello spazio libero (sotto la scheda "segui", sopra il pannello): niente più personaggio coperto
+    const [sx, sy] = api.project(w.x, w.y, z0), d = h * 0.05, [ex, ey] = api.project(w.x + d, w.y, z0), [nx, ny] = api.project(w.x, w.y + d, z0);
+    const j11 = (ex - sx) / d, j21 = (ey - sy) / d, j12 = (nx - sx) / d, j22 = (ny - sy) / d, det = j11 * j22 - j12 * j21;
+    if (isFinite(det) && Math.abs(det) > 1e-9) { const px = F[0] - sx, py = F[1] - sy;
+      const cx = -(j22 * px - j12 * py) / det, cy = -(-j21 * px + j11 * py) / det;
+      v.x += cx * a; v.y += cy * a; dirty = true; }
   }
   const [sx, sy, z] = api.project(w.x, w.y, (w.alt || 0) + 0.0028 * (w.k || t.v.k));
   const show = z < 1 && sx > 0 && sy > 0 && sx < mapEl.clientWidth && sy < mapEl.clientHeight;
