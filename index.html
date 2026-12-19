@@ -293,6 +293,156 @@ button.chip{font:800 12px var(--body,Figtree,system-ui,sans-serif);text-align:le
 .callout.air{background:rgba(127,211,239,.12);border:2px solid rgba(127,211,239,.55);color:inherit}
 @media (max-width:760px){.follow{left:12px;right:62px;transform:none;max-width:none}}
 .badge-sec .bdg.b{background:#2f6fe0}
+/* ---------- v4 (rilancio 19/12): tema chiaro e pulito, una sola azione principale "Find your house" ---------- */
+:root{
+  --ink:#14212b; --ink-2:#55656f; --ink-3:#8a979f;
+  --panel:#ffffff; --panel-2:#f2f5f7; --line:#e3e9ec; --edge:#14212b;
+  --sun:#ffcf3f; --sun-ink:#14212b; --accent:#14212b;
+  --display:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r:18px; --sh:0 1px 2px rgba(20,33,43,.06),0 8px 28px rgba(20,33,43,.12);
+  color-scheme:light;
+}
+body{color:var(--ink)}
+.btn,.brand,.stats,.search input,.panel,.num,.chip,.tile,.progress,.badge,.lvn,.ctl button,.follow,.follow-pin,.shr-box,.shr-row button{border-color:transparent!important}
+
+/* barra: logo a sinistra, ricerca grande, numeri in una riga */
+.brand{background:var(--panel);border:0;box-shadow:var(--sh);border-radius:var(--r);padding:8px 14px 8px 8px}
+.brand img{border:0;box-shadow:none;width:36px;height:36px}
+.brand h1{font:800 19px/1 var(--display);letter-spacing:-.2px}
+.brand .tag{display:none}
+.search input{background:var(--panel);color:var(--ink);border:0!important;box-shadow:var(--sh);border-radius:var(--r);font:600 16px/1 var(--body)}
+.search input::placeholder{color:var(--ink-3)}
+.search .mag{color:var(--ink-3)}
+.search kbd{background:var(--panel-2);color:var(--ink-3);border:0}
+.results{background:var(--panel);border:0;box-shadow:var(--sh);border-radius:var(--r);color:var(--ink)}
+.results li[aria-selected="true"],.results li:hover{background:var(--panel-2)}
+.stats{background:var(--panel);border:0;box-shadow:var(--sh);border-radius:var(--r);padding:4px 6px}
+.stat b{font:800 16px/1.1 var(--display);color:var(--ink)}
+.stat span{color:var(--ink-3)}
+.xm-garland{display:none!important}
+
+/* pannello bianco */
+.panel{background:var(--panel);border:0;box-shadow:var(--sh);border-radius:22px;color:var(--ink)}
+.tabs{background:transparent;padding:10px 10px 0;gap:4px;border-bottom:1px solid var(--line)}
+.tabs button{background:transparent;color:var(--ink-3);border-radius:0;font:800 14px/1 var(--display);padding:10px 4px 13px;box-shadow:none;border-bottom:2px solid transparent}
+.tabs button[aria-selected="true"]{background:transparent;color:var(--ink);box-shadow:none;border-bottom-color:var(--ink)}
+.sheet-t{background:var(--panel-2)!important;color:var(--ink)!important}
+.panel .body{color:var(--ink)}
+.eyebrow{color:var(--ink-3);letter-spacing:.08em}
+.town-name{font:800 30px/1.05 var(--display);letter-spacing:-.6px;color:var(--ink)}
+.meta,.hint,.sec h3{color:var(--ink-2)}
+.meta b,.hint b{color:var(--ink)}
+.btn{background:var(--accent);color:#fff;border:0;box-shadow:none;border-radius:14px;font:800 16px/1 var(--display);padding:15px 16px}
+.btn:active{transform:scale(.98);box-shadow:none}
+.btn.ghost{background:var(--panel-2);color:var(--ink);border:0}
+.btn.sun{background:var(--sun);color:var(--sun-ink)}
+.num{background:var(--panel-2);border:0}
+.num b{font:800 26px/1.1 var(--display);color:var(--ink)}
+.num.lv b{color:var(--ink)}
+.chip{background:var(--panel-2);color:var(--ink);border:0;font-weight:700}
+.chip.f{background:var(--sun)}
+.callout{background:var(--panel-2);border:0!important;color:var(--ink-2)}
+.callout b{color:var(--ink)}
+.progress{background:var(--panel-2);border:0;height:8px}
+.progress i{background:var(--ink)}
+.steps li::before{background:var(--ink);color:#fff;border:0}
+.row{border-radius:12px}
+.row:hover{background:var(--panel-2)}
+.row .pp{font:800 16px var(--display);color:var(--ink)}
+.row .pos{color:var(--ink-3)}
+.row .nm b{color:var(--ink)}
+.row .nm span{color:var(--ink-3)}
+.lvn{background:var(--panel-2);color:var(--ink);border:0;font:800 13px/1 var(--display)}
+.badge{background:var(--panel-2);border:0;color:var(--ink);font:800 16px var(--display)}
+.tile{background:var(--panel-2);border:0}
+.tile .ic{color:var(--ink)}
+.duel>div,.lawopts>div,.law{background:var(--panel-2)}
+.duel .dn,.lawopts .dn{color:var(--ink);font-family:var(--display);font-weight:800}
+
+/* etichette sulla mappa: pillole bianche pulite */
+.lbl.map{background:rgba(255,255,255,.96);color:var(--ink);border-radius:999px;padding:5px 9px 5px 9px;font:800 12.5px/1 var(--body);letter-spacing:0;text-shadow:none;box-shadow:0 1px 2px rgba(20,33,43,.15),0 3px 10px rgba(20,33,43,.12)}
+.lbl.map .n{color:var(--ink-3);font:800 11.5px/1 var(--body)}
+.lbl.map.small{font-size:11px;padding:4px 7px}
+.lbl.map svg{color:#c99a00;filter:none}
+.lbl.sel,.lbl.map.sel{background:var(--ink);color:#fff}.lbl.map.sel .n{color:var(--sun)}
+.lbl.lbl.far{width:9px;height:9px;background:#fff;border:2.5px solid var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.25)}
+
+/* pulsanti mappa: solo zoom e mondo; i giochi vanno in "More" */
+.ctl .rules-btn,.ctl .snow-btn,.ctl .sph-btn,#c-rules,#c-snow,#c-sphere,.otto-btn{display:none!important}
+.ctl button{background:var(--panel);border:0;box-shadow:var(--sh);color:var(--ink)}
+.ctl button:active{transform:scale(.95);box-shadow:var(--sh)}
+
+/* scheda "segui" + pin */
+.follow{border:0;box-shadow:var(--sh);border-radius:var(--r)}
+.follow .f-txt b{font:800 16px/1.1 var(--display)}
+.follow .f-share{border:0!important;background:var(--ink)!important;color:#fff!important;box-shadow:none!important;border-radius:10px}
+.follow .f-x{background:var(--panel-2)}
+.follow-pin{background:var(--ink);color:#fff;border:0;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+
+/* Home v4 */
+.v4-hero h2{font:800 34px/1.02 var(--display);letter-spacing:-1px;margin:4px 0 10px;color:var(--ink)}
+.v4-hero h2 em{font-style:normal;background:linear-gradient(transparent 62%,var(--sun) 62%)}
+.v4-hero p{margin:0;color:var(--ink-2);font:500 15px/1.45 var(--body)}
+.v4-act{display:grid;gap:8px}
+.v4-act .btn{width:100%}
+.v4-how{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.v4-how li{display:grid;grid-template-columns:30px 1fr;gap:10px;align-items:start;font:500 14px/1.4 var(--body);color:var(--ink-2)}
+.v4-how li b{color:var(--ink)}
+.v4-how li i{font-style:normal;width:30px;height:30px;border-radius:10px;background:var(--panel-2);display:grid;place-items:center;font-size:15px}
+.v4-top{display:grid;gap:2px}
+.v4-top button{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;background:none;border:0;padding:9px 8px;border-radius:12px;cursor:pointer;font:700 14px/1.2 var(--body);color:var(--ink);text-align:left}
+.v4-top button:hover{background:var(--panel-2)}
+.v4-top .p{color:var(--ink-3);font-weight:800}
+.v4-top .c{color:var(--ink-3);font-weight:600;font-size:12px;display:block}
+.v4-top .h{font:800 15px var(--display)}
+.v4-link{display:block;text-align:center;font:700 13px var(--body);color:var(--ink-2);text-decoration:none;padding:6px}
+.v4-link:hover{color:var(--ink)}
+.v4-extras{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.v4-extras button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:var(--panel-2);border:0;border-radius:14px;padding:12px;cursor:pointer;text-align:left;font:800 14px/1.2 var(--display);color:var(--ink)}
+.v4-extras button span{font:600 12px/1.3 var(--body);color:var(--ink-2)}
+.v4-extras button i{font-style:normal;font-size:22px}
+
+/* benvenuto (prima visita) */
+.v4-wel{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end;justify-content:center;background:linear-gradient(180deg,rgba(20,33,43,0) 0%,rgba(20,33,43,.55) 100%);padding:16px}
+@media (min-width:761px){.v4-wel{align-items:center;background:rgba(20,33,43,.35);backdrop-filter:blur(3px)}}
+.v4-wel[hidden]{display:none}
+.v4-card{background:#fff;border-radius:26px;box-shadow:0 20px 60px rgba(0,0,0,.3);padding:26px 22px 20px;max-width:440px;width:100%;color:var(--ink);font-family:var(--body);animation:v4up .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes v4up{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
+.v4-card .lg{display:flex;align-items:center;gap:10px;font:800 15px var(--display);color:var(--ink-2)}
+.v4-card .lg img{width:30px;height:30px;border-radius:50%}
+.v4-card h2{font:800 36px/1.02 var(--display);letter-spacing:-1.2px;margin:16px 0 10px}
+.v4-card h2 em{font-style:normal;background:linear-gradient(transparent 62%,var(--sun) 62%)}
+.v4-card p{margin:0 0 18px;color:var(--ink-2);font:500 16px/1.45 var(--body)}
+.v4-find{position:relative}
+.v4-find input{width:100%;box-sizing:border-box;height:56px;border-radius:16px;border:2px solid var(--line);background:var(--panel-2);font:700 17px var(--body);color:var(--ink);padding:0 16px 0 44px;outline:none}
+.v4-find input:focus{border-color:var(--ink);background:#fff}
+.v4-find::before{content:"@";position:absolute;left:17px;top:50%;transform:translateY(-50%);font:800 18px var(--body);color:var(--ink-3)}
+.v4-hits{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px;max-height:210px;overflow:auto}
+.v4-hits li{display:flex;justify-content:space-between;gap:10px;padding:11px 12px;border-radius:12px;cursor:pointer;font:700 15px var(--body)}
+.v4-hits li span{color:var(--ink-3);font-weight:600;font-size:13px}
+.v4-hits li:hover,.v4-hits li.on{background:var(--panel-2)}
+.v4-card .row2{display:flex;gap:8px;margin-top:12px}
+.v4-card .row2 .btn{flex:1}
+.v4-card small{display:block;margin-top:12px;color:var(--ink-3);font:600 12.5px/1.4 var(--body);text-align:center}
+
+/* scheda "your house" sotto la scheda segui */
+.v4-mine{display:flex;gap:6px;margin-top:8px}
+.v4-mine button{flex:1;border:0;border-radius:10px;padding:9px 6px;font:800 12.5px/1 var(--body);cursor:pointer;background:var(--panel-2);color:var(--ink)}
+.v4-mine button.dk{background:var(--ink);color:#fff}
+.follow{flex-wrap:wrap}
+.follow .v4-mine{flex-basis:100%}
+
+/* telefono */
+@media (max-width:760px){
+  .stats{display:none}
+  .brand{padding:6px 12px 6px 6px}
+  .brand h1{font-size:17px}
+  .panel{border-radius:22px 22px 0 0}
+  .v4-hero h2{font-size:28px}
+  .v4-card h2{font-size:31px}
+}
+.yeti-badge,.sph-badge{border:0!important;box-shadow:var(--sh)!important;border-radius:14px!important}
+.stat:has(#s-mayors){display:none}
 </style>
 
 <div id="app">
@@ -5064,6 +5214,127 @@ if (QU) { const t0 = Date.now(); const wait = () => {
   setTimeout(() => followUser(t.v.lots.find(l => l.user.toLowerCase().replace(/^@/, '') === QU.toLowerCase().replace(/^@/, '')).user, t), 900);
 }; wait(); }
 window.OCW_SHARE = {open: (u) => { const t = townOfUser(u); if (t) openShare(t.v.lots.find(l => l.user.toLowerCase() === u.toLowerCase()).user, t); }};
+})();
+
+// ---------- v4 (rilancio 19/12): Home nuova, benvenuto "Find your house", tab More con i giochi, azioni sulla casa ----------
+// Gira dentro lo stesso scope del sito (dopo site_alive.js e site_share.js): usa realTowns, select, setTab, render, pane, tab,
+// findUsers, followUser, followEl, toast, esc, fmt, IG.
+(function(){
+const people = () => realTowns().reduce((s, t) => s + t.abitanti, 0);
+const nCountries = () => new Set(realTowns().map(t => t.regione)).size;
+const LOGO = () => (document.getElementById('brand-logo') || {}).src || 'logo.png';
+
+// nomi dei tab
+const tl = {play: 'Home', rank: 'Cities', town: 'City', badges: 'More'};
+document.querySelectorAll('.tabs button[data-tab]').forEach(b => { if (tl[b.dataset.tab]) b.textContent = tl[b.dataset.tab]; });
+const qIn = document.getElementById('q'); if (qIn) qIn.placeholder = 'Find your house: @name or city';
+
+function focusFind(){
+  const q = document.getElementById('q'); if (!q) return;
+  if (isPhone()) setSheet(false);
+  q.value = '@'; q.focus(); q.dispatchEvent(new Event('input', {bubbles: true}));
+}
+
+// Home
+renderPlay = function(){
+  const P = people(), top = realTowns().slice().sort((a, b) => b.abitanti - a.abitanti || a.id - b.id).slice(0, 5);
+  pane.innerHTML = `
+    <div class="v4-hero">
+      <div class="eyebrow">A world built by comments</div>
+      <h2><em>${fmt(P)} people.</em><br>One comment each.</h2>
+      <p>Every person who comments their city under our reels gets a real house, in their real city, on this map.</p>
+    </div>
+    <div class="v4-act">
+      <button class="btn" id="v4-find" type="button">🏡 Find your house</button>
+      <button class="btn ghost" id="v4-get" type="button">Get a house</button>
+    </div>
+    <div class="sec"><h3>How it works</h3>
+      <ol class="v4-how">
+        <li><i>💬</i><div><b>Comment your city</b> under any @onecommentworld reel.</div></li>
+        <li><i>🏡</i><div><b>Your house appears</b> on the map within 12 hours.</div></li>
+        <li><i>🤝</i><div><b>Bring friends</b>: they comment "your city from @you" and your city grows.</div></li>
+      </ol>
+    </div>
+    <div class="sec"><h3>Biggest cities</h3>
+      <div class="v4-top">${top.map((t, i) => `<button type="button" data-id="${t.id}"><span class="p">${i + 1}</span><span>${esc(t.nome)}<span class="c">${esc(t.regione)}</span></span><span class="h">${fmt(t.abitanti)}</span></button>`).join('')}</div>
+    </div>
+    <a class="v4-link" href="${IG}" target="_blank" rel="noopener">Follow @onecommentworld on Instagram →</a>`;
+  pane.querySelector('#v4-find').onclick = focusFind;
+  pane.querySelector('#v4-get').onclick = () => openWel('get');
+  pane.querySelectorAll('.v4-top button').forEach(b => b.onclick = () => select(+b.dataset.id, true));
+};
+
+// More = giochi + regole + badge
+const _render = render;
+render = function(){
+  _render();
+  if (tab !== 'badges') return;
+  const ex = [
+    ['c-snow', '❄️', 'Snowball War', 'Tap for your country'],
+    ['c-sphere', '🎨', 'The Sphere', 'Draw on the giant globe'],
+    ['otto', '🔎', 'Find Otto', 'He\'s hiding somewhere'],
+    ['c-rules', '📘', 'Rules & levels', 'How a city grows'],
+  ].filter(e => e[0] === 'otto' ? document.querySelector('.otto-btn') : document.getElementById(e[0]));
+  const sec = document.createElement('div'); sec.className = 'sec';
+  sec.innerHTML = `<h3>Play</h3><div class="v4-extras">${ex.map(e => `<button type="button" data-k="${e[0]}"><i>${e[1]}</i>${e[2]}<span>${e[3]}</span></button>`).join('')}</div>`;
+  sec.querySelectorAll('button').forEach(b => b.onclick = () => { const k = b.dataset.k, el = k === 'otto' ? document.querySelector('.otto-btn') : document.getElementById(k); if (el) el.click(); });
+  pane.insertBefore(sec, pane.firstChild);
+};
+
+// azioni sulla casa seguita: Share, Invite, Follow (niente upgrade a pagamento: Matteo 19/12)
+const mine = document.createElement('div'); mine.className = 'v4-mine';
+mine.innerHTML = '<button type="button" class="dk" data-a="share">📤 Share</button><button type="button" data-a="inv">🤝 Invite</button><button type="button" data-a="go">🔔 Follow</button>';
+followEl.appendChild(mine);
+const fs = followEl.querySelector('.f-share'); if (fs) fs.style.display = 'none';
+mine.onclick = e => {
+  const a = e.target.closest('button') && e.target.closest('button').dataset.a; if (!a || !follow) return;
+  if (a === 'share') { if (fs) fs.click(); return; }
+  if (a === 'inv') { const s = `${follow.t.nome} from ${follow.u}`;
+    (navigator.clipboard ? navigator.clipboard.writeText(s) : Promise.reject()).then(() => toast(`Copied "${s}". Send it to a friend: they comment it under any reel and move in next to you.`), () => toast(`Tell your friends to comment "${s}" under any reel.`)); return; }
+  if (a === 'go') window.open(IG, '_blank', 'noopener');
+};
+
+// benvenuto: prima visita (non con ?u=)
+const wel = document.createElement('div'); wel.className = 'v4-wel'; wel.hidden = true;
+document.body.appendChild(wel);
+let hits = [], hi = 0;
+function openWel(mode){
+  const P = people();
+  wel.innerHTML = mode === 'get' ? `<div class="v4-card" role="dialog" aria-modal="true" aria-label="Get a house">
+      <div class="lg"><img src="${esc(LOGO())}" alt="">One Comment World</div>
+      <h2>Get your <em>house</em></h2>
+      <p>Comment the name of your city or town under any reel on <b>@onecommentworld</b>. Your house shows up on this map within 12 hours. First one from your town? You become its founder.</p>
+      <div class="row2"><a class="btn" href="${IG}" target="_blank" rel="noopener">Open Instagram</a><button class="btn ghost" type="button" data-x>Explore</button></div>
+      <small>Cities and towns only. One house per person.</small></div>`
+    : `<div class="v4-card" role="dialog" aria-modal="true" aria-label="Welcome">
+      <div class="lg"><img src="${esc(LOGO())}" alt="">One Comment World</div>
+      <h2><em>${fmt(P)}</em> people commented once.<br>This is what they built.</h2>
+      <p>${fmt(realTowns().length)} cities in ${nCountries()} countries, one house for every comment. Is yours here?</p>
+      <div class="v4-find"><input type="text" placeholder="your Instagram name" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your Instagram name"></div>
+      <ul class="v4-hits"></ul>
+      <div class="row2"><button class="btn ghost" type="button" data-x>Explore the map</button><button class="btn ghost" type="button" data-get>Get a house</button></div>
+      <small>No account, no sign up. Your Instagram comment is your ticket.</small></div>`;
+  wel.hidden = false;
+  const inp = wel.querySelector('input'), ul = wel.querySelector('.v4-hits');
+  wel.querySelectorAll('[data-x]').forEach(b => b.onclick = closeWel);
+  const g = wel.querySelector('[data-get]'); if (g) g.onclick = () => openWel('get');
+  if (!inp) return;
+  const draw = () => { ul.innerHTML = hits.map((x, i) => `<li data-i="${i}" class="${i === hi ? 'on' : ''}">${esc(x[1])}<span>${esc(x[2].nome)}, ${esc(x[2].regione)}</span></li>`).join('')
+      || (inp.value.trim().length >= 2 ? `<li style="cursor:default">No house yet<span>comment your city under a reel</span></li>` : ''); };
+  inp.oninput = () => { hits = findUsers(inp.value).slice(0, 5); hi = 0; draw(); };
+  inp.onkeydown = e => { if (e.key === 'ArrowDown') { hi = Math.min(hits.length - 1, hi + 1); draw(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { hi = Math.max(0, hi - 1); draw(); e.preventDefault(); }
+    else if (e.key === 'Enter' && hits[hi]) go(hits[hi]); else if (e.key === 'Escape') closeWel(); };
+  ul.onclick = e => { const li = e.target.closest('li[data-i]'); if (li) go(hits[+li.dataset.i]); };
+  if (!isPhone()) setTimeout(() => inp.focus(), 50);
+}
+function go(x){ closeWel(); followUser(x[1], x[2]); }
+function closeWel(){ wel.hidden = true; try { localStorage.setItem('ocw_v4_wel', '1'); } catch (e) {} }
+wel.addEventListener('click', e => { if (e.target === wel) closeWel(); });
+let seen = false; try { seen = !!localStorage.getItem('ocw_v4_wel'); } catch (e) {}
+const forceWel = new URLSearchParams(location.search).has('welcome');
+if (forceWel || (!seen && !new URLSearchParams(location.search).get('u') && location.protocol !== 'file:' && !navigator.webdriver)) setTimeout(() => openWel(), 900);
+if (tab === 'play') render();
 })();
 
 const MAYORS={"mayors":[],"elections":[{"id":"E1","title":"First Mayor election","cities":"auto","open":"2026-11-10T18:00:00Z","close":"2026-11-12T18:00:00Z","url":"https://www.instagram.com/reel/DfkgAIagPa2/","status":"closed","post_ids":["18139096954725065","18220905277352342"],"result":"no mayor: 1 valid vote in 48h (Athens), min 3"},{"id":"E2","title":"Stockholm Mayor duel","cities":["Stockholm"],"candidates":{"1":"@swedishbluelights","2":"@ralf_sfk_fotboll"},"open":"2026-11-14T07:00:00Z","close":"2026-11-16T07:00:00Z","url":"https://www.instagram.com/reel/DftnpbKFa3y/","status":"closed","post_ids":["17888620038689307"],"result":"@swedishbluelights 16 votes vs @ralf_sfk_fotboll 5 (21 valid)"},{"id":"E3","title":"Sofia Mayor duel","cities":["Sofia"],"candidates":{"1":"@_g.tatarov","2":"@_.boychinowww._"},"open":"2026-11-20T18:00:00Z","close":"2026-11-22T18:00:00Z","url":"https://www.instagram.com/reel/Df-P7-QEXLJ/","status":"closed","post_ids":["18137946331670470"],"result":"no mayor: 1 valid vote in 48h (min 3)"},{"id":"E4","title":"Stockholm Mayor rematch","cities":["Stockholm"],"candidates":{"1":"@swedishbluelights","2":"@ralf_sfk_fotboll"},"open":"2026-12-19T09:30:00Z","close":"2026-12-21T10:00:00Z","url":"https://www.instagram.com/reel/DhH_PmtM_B3/","status":"open","post_ids":["18074961905788539"]}],"past_mayors":[{"city":"Stockholm","cc":"SE","user":"@swedishbluelights","votes":16,"voters":21,"since":"2026-11-16","until":"2026-12-16","election":"E2","ended":"2026-12-16"}]};
