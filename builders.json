@@ -1,6 +1,6 @@
 {
 "since": "2026-11-23",
-"updated": "2026-12-24T15:37Z",
+"updated": "2026-12-25T15:38Z",
 "board": [
 {
 "user": "@deagle472",
@@ -15,6 +15,11 @@
 {
 "user": "@bulc.andrei",
 "city": "Oradea",
+"n": 1
+},
+{
+"user": "@krokodilchri55e",
+"city": "Västerås",
 "n": 1
 }
 ]
